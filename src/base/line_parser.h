@@ -192,6 +192,17 @@ static ret_t line_parser_next_impl(line_parser_t* parser) {
 
   /* 记录本行：line_index 为行首字符串序号，line_size 为本行字符串数 */
   parser->line_size = index - parser->line_index;
+
+  /* 可用宽度比本行第一个字符还窄时，上面的循环一次都没前进（index == line_index），
+   * 于是 line_size == 0，外层的 while 会无限循环并一路 realloc 行号数组——
+   * 内存从几百 MB 涨到几个 G 然后崩。这里保证每行至少前进一个字符。 */
+  if (parser->line_size == 0 && parser->line_index < parser->size) {
+    int32_t gi = glyphs_get_glyph_index_from_str_index(parser->glyphs, parser->line_index);
+    const glyph_t* g0 = glyphs_get(parser->glyphs, gi);
+    uint32_t step = (g0 != NULL && g0->str_count > 0) ? g0->str_count : 1;
+    parser->line_size = tk_min(step, parser->size - parser->line_index);
+  }
+
   line_parser_add_line_number(parser, parser->line_size);
 
   return RET_OK;
