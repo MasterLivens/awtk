@@ -31,6 +31,20 @@ option(AWTK_WITH_NFD "Build nativefiledialog (off if SDL_VIDEODRIVER set in env)
 set(AWTK_BIDI_BACKEND "sheenbidi" CACHE STRING "Unicode bidi backend: sheenbidi (default) or fribidi")
 set_property(CACHE AWTK_BIDI_BACKEND PROPERTY STRINGS sheenbidi fribidi)
 
+# 字体引擎与文字排版（对应 awtk_config.py 里的 FONT_LOADER / TEXT_SHAPING）。
+# SCons 那条路支持这两个开关，CMake 这条路以前写死了 stb，这里补上开关。
+set(AWTK_FONT_LOADER "stb" CACHE STRING "Font loader: stb (default), freetype or bitmap")
+set_property(CACHE AWTK_FONT_LOADER PROPERTY STRINGS stb freetype bitmap)
+
+# 用外部（新版）FreeType 取代 3rd/freetype_single_header 里的 2.4.11 amalgamation。
+# SHIM 目录里要有 freetype_single_header/freetype.h（转接头文件），它必须排在 3rd 之前。
+set(AWTK_FREETYPE_SHIM "" CACHE PATH "Dir containing freetype_single_header/freetype.h for an external FreeType")
+set(AWTK_FREETYPE_INC "" CACHE PATH "External FreeType public include dir (contains ft2build.h)")
+set(AWTK_FREETYPE_LIB "" CACHE FILEPATH "External FreeType static lib (libfreetype.a / freetype.lib)")
+
+set(AWTK_TEXT_SHAPING "no_text_shaping" CACHE STRING "Text shaping: no_text_shaping (default), harfbuzz or harfbuzz_data")
+set_property(CACHE AWTK_TEXT_SHAPING PROPERTY STRINGS no_text_shaping harfbuzz harfbuzz_data)
+
 set(AWTK_SDL_VIDEODRIVER "" CACHE STRING "Linux: x11|wayland (empty uses x11; matches SDL_VIDEODRIVER env in SCons)")
 
 set(AWTK_SDL_VERSION "2" CACHE STRING "SDL backend: 2 (bundled 3rd/SDL) or 3 (find_package SDL3)")

@@ -5,6 +5,24 @@ function(awtk_apply_common_compile_definitions _target)
     target_compile_definitions(${_target} PRIVATE AWTK_SDL3=1)
   endif()
 
+  # 字体引擎（对应 awtk_config.py 的 FONT_LOADER）
+  if(AWTK_FONT_LOADER STREQUAL "freetype")
+    set(_awtk_font_def WITH_FT_FONT=1)
+  elseif(AWTK_FONT_LOADER STREQUAL "bitmap")
+    set(_awtk_font_def WITH_BITMAP_FONT=1)
+  else()
+    set(_awtk_font_def WITH_STB_FONT=1)
+  endif()
+
+  # 文字排版（对应 awtk_config.py 的 TEXT_SHAPING）
+  if(AWTK_TEXT_SHAPING STREQUAL "harfbuzz")
+    set(_awtk_shaping_def WITH_HARFBUZZ_TEXT_SHAPING=1)
+  elseif(AWTK_TEXT_SHAPING STREQUAL "harfbuzz_data")
+    set(_awtk_shaping_def WITH_HARFBUZZ_DATA_TEXT_SHAPING=1)
+  else()
+    set(_awtk_shaping_def WITH_NO_TEXT_SHAPING=1)
+  endif()
+
   # Match awtk_config.py: -DTK_ROOT as a C string literal for the repo root.
   cmake_path(NATIVE_PATH CMAKE_SOURCE_DIR NORMALIZE _tkr)
   string(REPLACE "\\" "\\\\" _tkr "${_tkr}")
@@ -38,6 +56,8 @@ function(awtk_apply_common_compile_definitions _target)
     TK_MAX_MEM_BLOCK_NR=3
     WITH_RES_TOOLS
     WITH_MAIN_LOOP_CONSOLE=1
+    ${_awtk_font_def}
+    ${_awtk_shaping_def}
   )
   if(NOT AWTK_BIDI_BACKEND STREQUAL "fribidi")
     target_compile_definitions(${_target} PRIVATE SB_CONFIG_EXPERIMENTAL_TEXT_API=1)
@@ -93,8 +113,8 @@ function(awtk_apply_common_compile_definitions _target)
     set(_lcd "SDL_FB")
   endif()
   if(_lcd STREQUAL "SDL_GPU")
-    target_compile_definitions(${_target} PRIVATE WITH_GPU WITH_VGCANVAS_LCD WITH_STB_FONT)
+    target_compile_definitions(${_target} PRIVATE WITH_GPU WITH_VGCANVAS_LCD ${_awtk_font_def})
   else()
-    target_compile_definitions(${_target} PRIVATE WITH_STB_FONT WITH_BITMAP_BGRA WITH_NANOVG_SOFT WITH_FB_BGR565=1)
+    target_compile_definitions(${_target} PRIVATE ${_awtk_font_def} WITH_BITMAP_BGRA WITH_NANOVG_SOFT WITH_FB_BGR565=1)
   endif()
 endfunction()

@@ -33,6 +33,16 @@ set(AWTK_SRC_INCLUDES
   ${_cw_inc}
 )
 
+# 外部 FreeType：转接头目录必须排在 3rd 之前，font_loader_*.c 里的
+#   #include "freetype_single_header/freetype.h"
+# 才会命中我们的转接头而不是 2.4.11 amalgamation。
+if(AWTK_FONT_LOADER STREQUAL "freetype" AND AWTK_FREETYPE_SHIM)
+  list(PREPEND AWTK_SRC_INCLUDES "${AWTK_FREETYPE_SHIM}")
+  if(AWTK_FREETYPE_INC)
+    list(PREPEND AWTK_SRC_INCLUDES "${AWTK_FREETYPE_INC}")
+  endif()
+endif()
+
 if(AWTK_SDL_VERSION STREQUAL "2")
   list(APPEND AWTK_SRC_INCLUDES
     "${CMAKE_SOURCE_DIR}/3rd/SDL/src"
@@ -233,6 +243,29 @@ list(APPEND AWTK_CORE_STATIC_LIBS
   awtk_mbedtls
   awtk_nanovg_plus
 )
+
+# HarfBuzz（合并文件 amalgamation），仅在开文字排版时编译；经与 3rd/harfbuzz/SConscript 对齐。
+if(AWTK_TEXT_SHAPING STREQUAL "harfbuzz")
+  add_library(awtk_harfbuzz STATIC "${CMAKE_SOURCE_DIR}/3rd/harfbuzz/harfbuzz.cc")
+  target_include_directories(awtk_harfbuzz PUBLIC
+    "${CMAKE_SOURCE_DIR}/3rd"
+    "${CMAKE_SOURCE_DIR}/3rd/harfbuzz")
+  target_compile_definitions(awtk_harfbuzz PRIVATE HAVE_CONFIG_H)
+  if(MSVC)
+    target_compile_options(awtk_harfbuzz PRIVATE /O2 /EHsc)
+  else()
+    target_compile_options(awtk_harfbuzz PRIVATE -O3 -std=gnu++11 -fno-rtti -fno-exceptions)
+  endif()
+  list(APPEND AWTK_CORE_STATIC_LIBS awtk_harfbuzz)
+endif()
+
+# 外部 FreeType：awtk_base 里的 font_loader 目标需要新版 FT 的符号
+# （FT_Get_Color_Glyph_Layer / FT_Palette_Select 等 2.4.11 里没有）。
+if(AWTK_FONT_LOADER STREQUAL "freetype" AND AWTK_FREETYPE_LIB)
+  if(TARGET awtk_base)
+    target_link_libraries(awtk_base PUBLIC "${AWTK_FREETYPE_LIB}")
+  endif()
+endif()
 
 # Passed to cmake/awtk_link_bundle.cmake:awtk_link_whole_archive_static_libs (see awtk_config_common.genDllLinkFlags).
 set(AWTK_WHOLE_ARCHIVE_LIBS ${AWTK_CORE_STATIC_LIBS})
