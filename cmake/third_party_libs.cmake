@@ -36,6 +36,13 @@ else()
   add_subdirectory("${CMAKE_SOURCE_DIR}/3rd/SDL" "${_awtk_sdl_build}")
   unset(AWTK_EMBEDDED_SDL2)
 
+  # Windows: SDL 2.0.x uses CF_UNICODETEXT only when compiled with UNICODE defined;
+  # otherwise clipboard text goes through CF_TEXT (ANSI codepage) and Chinese text is mangled.
+  # Official Windows SDL2 builds define UNICODE, so do the same here.
+  if(WIN32 AND TARGET SDL2)
+    target_compile_definitions(SDL2 PRIVATE UNICODE _UNICODE)
+  endif()
+
   # SDL 2.0.x enables -Werror=declaration-after-statement; some .m files are built as C and need C99 / relaxed errors.
   # MSVC does not accept these flags (invalid numeric argument /D8021).
   if(TARGET SDL2 AND NOT AWTK_WINDOWS_MSVC)
