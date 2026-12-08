@@ -116,7 +116,10 @@ static ret_t font_ft_get_glyph_impl(font_t* f, uint32_t c, font_size_t font_size
   ft_fontinfo* sf = &(font->ft_font);
   FT_Glyph glyph;
   FT_GlyphSlot glyf;
-  uint32_t flags = FT_LOAD_DEFAULT | FT_LOAD_RENDER | FT_LOAD_NO_AUTOHINT;
+  /* FT_LOAD_NO_BITMAP：字体里带内嵌点阵时（比如 simsun 在 16px）FT 会返回 1bit 位图，
+   * 而 glyph_t 的位图按 8bit alpha 交给渲染层（nanovg/fontstash 只认 8bit），会糊成噪点。
+   * 统一按轮廓 8bit 反锯齿光栅化，避免这条路径。 */
+  uint32_t flags = FT_LOAD_DEFAULT | FT_LOAD_RENDER | FT_LOAD_NO_AUTOHINT | FT_LOAD_NO_BITMAP;
 
   if (font->mono) {
     flags |= FT_LOAD_TARGET_MONO;
