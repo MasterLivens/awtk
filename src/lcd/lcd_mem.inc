@@ -474,11 +474,85 @@ static ret_t lcd_mem_draw_glyph8(lcd_t* lcd, glyph_t* glyph, const rect_t* src, 
   return RET_OK;
 }
 
+/* 彩色字模（GLYPH_FMT_RGBA，预乘 alpha）：上面那两条只吃灰度蒙版，彩色字模走到那儿直接
+ * RET_FAIL，所以内存 LCD（软件渲染）那条路上 emoji 干脆什么都不显示。
+ * 这里逐像素 source-over 混合进帧缓冲：先把预乘 alpha 还原成直通 alpha，再走各像素格式
+ * 自己的 blend_pixel。 */
+static ret_t lcd_mem_draw_glyph_rgba(lcd_t* lcd, glyph_t* glyph, const rect_t* src, xy_t x,
+                                     xy_t y) {
+  wh_t i = 0;
+  wh_t j = 0;
+  wh_t d_offset = (wh_t)sizeof(pixel_t);
+  pixel_t* dst_p = NULL;
+  uint32_t glyph_pitch = (uint32_t)glyph->w * 4;
+  uint8_t global_alpha = lcd->global_alpha;
+  uint32_t line_length = lcd_get_physical_line_length((lcd_mem_t*)lcd);
+  uint8_t* fbuff = (uint8_t*)lcd_mem_get_offline_fb((lcd_mem_t*)lcd);
+  const uint8_t* src_p = glyph->data + glyph_pitch * src->y + src->x * 4;
+  wh_t dst_offset = line_length;
+
+#ifdef WITH_FAST_LCD_PORTRAIT
+  if (system_info()->flags & SYSTEM_INFO_FLAG_FAST_LCD_PORTRAIT) {
+    system_info_t* info = system_info();
+    lcd_orientation_point_rotate_by_anticlockwise(&x, &y, info->lcd_orientation, lcd_get_width(lcd),
+                                                  lcd_get_height(lcd));
+
+    switch (info->lcd_orientation) {
+      case LCD_ORIENTATION_90:
+        d_offset = -line_length;
+        dst_offset = (wh_t)sizeof(pixel_t);
+        break;
+      case LCD_ORIENTATION_180:
+        dst_offset = -line_length;
+        d_offset = -(wh_t)sizeof(pixel_t);
+        break;
+      case LCD_ORIENTATION_270:
+        d_offset = line_length;
+        dst_offset = -(wh_t)sizeof(pixel_t);
+        break;
+      default:
+        break;
+    }
+  }
+#endif
+
+  dst_p = (pixel_t*)(fbuff + (y + j) * line_length) + x;
+  for (j = 0; j < src->h; j++) {
+    const uint8_t* s = src_p;
+    pixel_t* d = dst_p;
+
+    for (i = 0; i < src->w; i++, s += 4) {
+      uint8_t a = s[3];
+      if (a != 0) {
+        color_t c;
+        c.rgba.a = (uint8_t)(((uint32_t)a * global_alpha) >> 8);
+        c.rgba.r = (uint8_t)(((uint32_t)s[0] * 255 + (a >> 1)) / a);
+        c.rgba.g = (uint8_t)(((uint32_t)s[1] * 255 + (a >> 1)) / a);
+        c.rgba.b = (uint8_t)(((uint32_t)s[2] * 255 + (a >> 1)) / a);
+        if (c.rgba.a >= TK_OPACITY_ALPHA) {
+          /* color_to_pixel 展开成 {r,g,b} 这种初始化列表，只能用在声明的初始化里 */
+          pixel_t px = color_to_pixel(c);
+          *d = px;
+        } else {
+          *d = blend_pixel(*d, c);
+        }
+      }
+      d = (pixel_t*)(((uint8_t*)d) + d_offset);
+    }
+    src_p += glyph_pitch;
+    dst_p = (pixel_t*)(((uint8_t*)dst_p) + dst_offset);
+  }
+
+  return RET_OK;
+}
+
 static ret_t lcd_mem_draw_glyph(lcd_t* lcd, glyph_t* glyph, const rect_t* src, xy_t x, xy_t y) {
   if (glyph->format == GLYPH_FMT_ALPHA) {
     return lcd_mem_draw_glyph8(lcd, glyph, src, x, y);
   } else if (glyph->format == GLYPH_FMT_ALPHA4) {
     return lcd_mem_draw_glyph4(lcd, glyph, src, x, y);
+  } else if (glyph->format == GLYPH_FMT_RGBA) {
+    return lcd_mem_draw_glyph_rgba(lcd, glyph, src, x, y);
   } else {
     return RET_FAIL;
   }
