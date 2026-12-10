@@ -41,4 +41,5 @@ test.xml
 build/
 build_ft/
 build_soft/
+build_be/
 tools/data/UnicodeData.txt

@@ -30,6 +30,37 @@ endif()
 
 # 两份 AWTK 并排放（比如同一个包里 pigui.exe 配 awtk.dll、pigui-soft.exe 配 awtk_soft.dll）时，
 # 用这个改名，免得两个 awtk.dll 抢同一个名字。
+# 渲染后端插件化：核心 awtk.dll 里一个渲染器也不放，运行时加载
+# awtk_be_gl3.dll（GPU）或 awtk_be_soft.dll（软件），于是只有一个 exe + 一份 awtk.dll。
+set(AWTK_BACKEND_PLUGINS OFF CACHE BOOL "Split render backends into awtk_be_*.dll plugins (core contains no GL/rasterizer)")
+set(AWTK_BACKEND_LIST "gl3;soft" CACHE STRING "Which backend dlls to build when AWTK_BACKEND_PLUGINS=ON")
+if(AWTK_BACKEND_PLUGINS)
+  set(AWTK_SOFT_RENDER OFF)
+  # 后端 dll 需要、但 awtk.def 里没有的核心内部函数（渲染器代码会调它们）
+  set(AWTK_BACKEND_PLUGIN_EXPORTS
+    awtk_backend_load
+    awtk_backend_current
+    awtk_backend_error
+    awtk_backend_gl_probe
+    lcd_orientation_point_rotate_by_clockwise
+    lcd_orientation_pointf_rotate_by_clockwise
+    lcd_orientation_point_rotate_by_anticlockwise
+    lcd_orientation_pointf_rotate_by_anticlockwise
+    lcd_orientation_rect_init_by_point
+    lcd_orientation_rectf_init_by_point
+    lcd_orientation_rect_rotate_by_anticlockwise
+    lcd_orientation_rectf_rotate_by_anticlockwise
+    lcd_fb_dirty_rects_get_dirty_rects_by_fb
+    lcd_fb_dirty_rects_reset_dirty_rects_by_fb
+    lcd_fb_dirty_rects_update_all_fb_dirty_rects
+    lcd_fb_dirty_rects_update_all_fb_dirty_rect
+    lcd_fb_dirty_rects_add_fb_info
+    lcd_fb_dirty_rects_deinit
+    lcd_fb_dirty_rects_init
+    lcd_fb_dirty_rects_reinit
+  )
+endif()
+
 set(AWTK_OUTPUT_NAME "awtk" CACHE STRING "Output name of libawtk (e.g. awtk_soft for the software-render build)")
 set(AWTK_OPENGL_ANTIALIAS "SW" CACHE STRING "HW|SW|NONE")
 set(AWTK_LCD_COLOR_FORMAT "" CACHE STRING "bgr565|bgra8888|mono or empty for defaults")

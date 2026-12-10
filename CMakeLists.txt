@@ -109,6 +109,16 @@ if(MSVC OR AWTK_WINDOWS_MINGW)
       file(WRITE "${_awtk_def_named}" "${_awtk_def_named_text}")
       set(_awtk_def_file "${_awtk_def_named}")
     endif()
+    # 插件模式：后端 dll 要用核心里的这几个内部函数（.def 是 IDL 扫出来的，没扫到它们），
+    # 不补进导出表的话后端 dll 链接时报 undefined reference。
+    if(AWTK_BACKEND_PLUGINS)
+      set(_awtk_def_be "${CMAKE_CURRENT_BINARY_DIR}/awtk_backend_exports.def")
+      file(COPY_FILE "${_awtk_def_file}" "${_awtk_def_be}")
+      foreach(_sym IN LISTS AWTK_BACKEND_PLUGIN_EXPORTS)
+        file(APPEND "${_awtk_def_be}" "    ${_sym}\n")
+      endforeach()
+      set(_awtk_def_file "${_awtk_def_be}")
+    endif()
     if(MSVC)
       target_link_options(awtk PRIVATE "/DEF:${_awtk_def_file}")
     else()
@@ -122,7 +132,7 @@ if(MSVC)
   endif()
 endif()
 
-if(NOT AWTK_OS_DARWIN)
+if(NOT AWTK_OS_DARWIN AND NOT AWTK_BACKEND_PLUGINS)
   target_link_libraries(awtk PRIVATE awtk_glad)
 endif()
 
@@ -182,6 +192,42 @@ if(AWTK_DEBUG AND (AWTK_OS_LINUX OR AWTK_OS_DARWIN))
   target_compile_options(awtk PRIVATE -g -O0)
 elseif(NOT AWTK_DEBUG AND (AWTK_OS_LINUX OR AWTK_OS_DARWIN))
   target_compile_options(awtk PRIVATE -Os)
+endif()
+
+# --- 渲染后端 dll（AWTK_BACKEND_PLUGINS=ON）---
+# 核心里一个渲染器都不放：GL 在 awtk_be_gl3.dll，软件渲染在 awtk_be_soft.dll，
+# 启动时 src/base/awtk_backend.c 挑一个。这样产品只有一个 exe + 一份 awtk.dll。
+if(AWTK_BACKEND_PLUGINS)
+  foreach(_be IN LISTS AWTK_BACKEND_LIST)
+    set(_be_srcs "")
+    set(_be_libs "")
+    set(_be_defs "")
+    if(_be STREQUAL "gl3")
+      set(_be_srcs ${AWTK_BE_GL3_SRC})
+      set(_be_libs awtk_nanovg_plus awtk_glad)
+      set(_be_defs WITH_NANOVG_PLUS_GPU WITH_NANOVG_GPU WITH_GPU_GL WITH_GPU_GL3 NVGP_GL3)
+    elseif(_be STREQUAL "soft")
+      set(_be_srcs ${AWTK_BE_SOFT_SRC})
+      set(_be_libs awtk_nanovg_agge awtk_nanovg awtk_agge)
+      set(_be_defs WITH_NANOVG_SOFT WITH_NANOVG_AGGE)
+    else()
+      message(FATAL_ERROR "AWTK_BACKEND_LIST 里有不认识的后端：${_be}（只有 gl3 / soft）")
+    endif()
+    add_library(awtk_be_${_be} SHARED ${_be_srcs})
+    add_dependencies(awtk_be_${_be} awtk_idl_codegen)
+    set_target_properties(awtk_be_${_be} PROPERTIES
+      OUTPUT_NAME "awtk_be_${_be}"
+      PREFIX ""
+      LINKER_LANGUAGE CXX)
+    target_include_directories(awtk_be_${_be} PRIVATE ${AWTK_SRC_INCLUDES})
+    target_compile_definitions(awtk_be_${_be} PRIVATE AWTK_WITH_BACKEND_PLUGINS ${_be_defs})
+    awtk_apply_platform_compile_options(awtk_be_${_be})
+    awtk_apply_common_compile_definitions(awtk_be_${_be})
+    # 链核心：tkc/base/字体/canvas 全用核心那一份（不然两边各一套堆和字体缓存）
+    target_link_libraries(awtk_be_${_be} PRIVATE
+      awtk ${_be_libs} "$<LINK_ONLY:${AWTK_SDL_LINK_TARGET}>" stdc++)
+    awtk_apply_platform_link_options(awtk_be_${_be} PRIVATE)
+  endforeach()
 endif()
 
 # --- Install + CMake package ---

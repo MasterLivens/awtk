@@ -280,7 +280,10 @@ typedef enum _app_type_t {
 #endif /*WITH_NANOVG_SOFT*/
 #endif /*defined(WITH_NANOVG_AGGE)*/
 
-#if defined(WITH_NANOVG_GPU)
+/* 渲染后端插件模式：核心（awtk.dll）里不定义 WITH_GPU —— font.c 里
+   "字号乘 device_pixel_ratio" 那套约定必须只有一份（font.c 在核心里编一次）。
+   GPU 后端 dll 自己带 WITH_NANOVG_GPU，但不要再派生出 WITH_GPU。 */
+#if defined(WITH_NANOVG_GPU) && !defined(AWTK_WITH_BACKEND_PLUGINS)
 #define WITH_GPU 1
 #endif
 

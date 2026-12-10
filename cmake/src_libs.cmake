@@ -74,8 +74,23 @@ set(_base_src
   "${CMAKE_SOURCE_DIR}/src/main_loop/main_loop_sdl.c"
   "${CMAKE_SOURCE_DIR}/src/input_methods/input_method_creator.c"
 )
-# 画布实现二选一：GPU（nanovg_plus + OpenGL）或软件（nanovg + AGGE + SDL 帧缓存）
-if(AWTK_SOFT_RENDER)
+# 渲染后端插件模式：核心里不放任何渲染器，只放加载器（src/base/awtk_backend.c，
+# 已被 src/base/*.c 的 glob 带上）。渲染器的源码挪给各自的 dll（见下面 AWTK_BE_*_SRC）。
+if(AWTK_BACKEND_PLUGINS)
+  set(AWTK_BE_GL3_SRC
+    "${CMAKE_SOURCE_DIR}/src/vgcanvas/vgcanvas_nanovg_plus.c"
+    "${CMAKE_SOURCE_DIR}/src/lcd/lcd_nanovg.c"
+    "${CMAKE_SOURCE_DIR}/src/backend/awtk_backend_be_gl3.c"
+  )
+  set(AWTK_BE_SOFT_SRC
+    "${CMAKE_SOURCE_DIR}/src/vgcanvas/vgcanvas_nanovg_soft.c"
+    "${CMAKE_SOURCE_DIR}/src/lcd/lcd_sdl2.c"
+    "${CMAKE_SOURCE_DIR}/src/backend/awtk_backend_be_soft.c"
+  )
+  # .def 里导出了 vgcanvas_create_gl2/gl3（头文件里声明的），核心没有 GL 后端，
+  # 所以留个返回 NULL 的桩，不然链接器报 "cannot export ... symbol not defined"。
+  list(APPEND _base_src "${CMAKE_SOURCE_DIR}/src/vgcanvas/vgcanvas_nanovg_gl_stub.c")
+elseif(AWTK_SOFT_RENDER)
   list(APPEND _base_src
     "${CMAKE_SOURCE_DIR}/src/vgcanvas/vgcanvas_nanovg_soft.c"
     "${CMAKE_SOURCE_DIR}/src/vgcanvas/vgcanvas_nanovg_gl_stub.c"
@@ -88,6 +103,10 @@ else()
     "${CMAKE_SOURCE_DIR}/src/vgcanvas/vgcanvas_nanovg_gl3.c"
   )
 endif()
+if(AWTK_BACKEND_PLUGINS)
+  list(REMOVE_ITEM _base_src "${CMAKE_SOURCE_DIR}/src/lcd/lcd_nanovg.c")
+endif()
+
 file(GLOB _base_glob CONFIGURE_DEPENDS
   "${CMAKE_SOURCE_DIR}/src/layouters/*.c"
   "${CMAKE_SOURCE_DIR}/src/base/*.c"

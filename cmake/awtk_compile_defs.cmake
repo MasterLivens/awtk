@@ -90,6 +90,10 @@ function(awtk_apply_common_compile_definitions _target)
 
   if(AWTK_VGCANVAS STREQUAL "CAIRO")
     message(FATAL_ERROR "AWTK_VGCANVAS=CAIRO is not wired in CMake yet")
+  elseif(AWTK_BACKEND_PLUGINS)
+    # 核心里没有渲染后端：WITH_GPU / WITH_NANOVG_* / WITH_GPU_GL 都只在后端 dll 里定义。
+    # 但 WITH_BITMAP_BGRA 两边都要有（帧缓存的像素格式，也进 ABI 指纹）。
+    target_compile_definitions(${_target} PRIVATE AWTK_WITH_BACKEND_PLUGINS)
   elseif(AWTK_SOFT_RENDER)
     # 软件渲染：nanovg + AGGE（CPU 光栅化），不需要 OpenGL，没显卡驱动的机器也能跑
     target_compile_definitions(${_target} PRIVATE WITH_NANOVG_SOFT WITH_NANOVG_AGGE)
@@ -115,7 +119,9 @@ function(awtk_apply_common_compile_definitions _target)
   if(AWTK_SOFT_RENDER)
     set(_lcd "SDL_FB")
   endif()
-  if(_lcd STREQUAL "SDL_GPU")
+  if(AWTK_BACKEND_PLUGINS)
+    target_compile_definitions(${_target} PRIVATE WITH_BITMAP_BGRA ${_awtk_font_def})
+  elseif(_lcd STREQUAL "SDL_GPU")
     target_compile_definitions(${_target} PRIVATE WITH_GPU WITH_VGCANVAS_LCD ${_awtk_font_def})
   else()
     # 32 位 BGRA 帧缓存（SDL2 那边用 ARGB8888 纹理）；要 16 位才需要 WITH_FB_BGR565

@@ -1,0 +1,158 @@
+/**
+ * @file awtk_backend_be_gl3.c
+ * @brief GPU 渲染后端（OpenGL 3.3 + nanovg_plus + lcd_nanovg），编成 awtk_be_gl3.dll。
+ *
+ * 这个文件以前不存在：GL 的窗口属性、GL 上下文、LCD、vgcanvas 都是编译期塞进 awtk.dll 的。
+ * 现在它们挪到插件里，核心（awtk.dll）里一个 GL 符号都没有。
+ *
+ * 注意：不定义 WITH_GPU（字号乘 device_pixel_ratio 那套），核心也没定义，两边一致；
+ * piGui 自己按 DPI/缩放改字号，AWTK 这边 device_pixel_ratio 恒为 1。
+ */
+#include "base/awtk_backend.h"
+#include "base/lcd.h"
+#include "base/native_window.h"
+#include "base/opengl.h"
+#include "base/system_info.h"
+#include "lcd/lcd_nanovg.h"
+#include "platforms/pc/sdl_api.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+/* 日志里带上编译时间：核心和后端不是同一次编译出来的时候，一眼能看出来 */
+#define BE_BUILD_STAMP ("built " __DATE__ " " __TIME__)
+
+static bool_t be_gl3_probe(void) {
+  int32_t major = 0;
+  int32_t minor = 0;
+  char info[256] = { 0 };
+
+  if (!awtk_backend_gl_probe(&major, &minor, info, (int32_t)sizeof(info))) {
+    log_warn("awtk: 这台机器连 OpenGL 上下文都建不起来（没显卡驱动 / 远程桌面 / 虚拟机？）\n");
+    return FALSE;
+  }
+  log_info("awtk: 这台机器的 OpenGL = %d.%d（%s）\n", major, minor, info);
+  {
+    /* nanovg_plus 要 GL3。AWTK_GL_MIN=x.y 能改这个门槛（想在好机器上试
+       "GL 不够所以换 CPU 渲染"这条分支时就设 AWTK_GL_MIN=9.9）。 */
+    int32_t need_maj = 3;
+    int32_t need_min = 0;
+    const char* s = getenv("AWTK_GL_MIN");
+    if (s != NULL && s[0] != '\0') sscanf(s, "%d.%d", &need_maj, &need_min);
+    if (major < need_maj || (major == need_maj && minor < need_min)) {
+      log_warn("awtk: OpenGL %d.%d 不够（要 %d.%d），跳过 GPU 后端\n", major, minor, need_maj,
+               need_min);
+      return FALSE;
+    }
+  }
+
+  return TRUE;
+}
+
+static ret_t be_gl3_pre_window(void) {
+  SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
+  SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
+  SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+  SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+  SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+  SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
+
+  return RET_OK;
+}
+
+static uint32_t be_gl3_window_flags(void) {
+  uint32_t flags = SDL_WINDOW_OPENGL;
+#ifndef AWTK_SDL3
+  flags |= SDL_WINDOW_ALLOW_HIGHDPI;
+#endif /*AWTK_SDL3*/
+
+  return flags;
+}
+
+static ret_t be_gl3_setup_window(void* window, void** out_gl_context, void** out_renderer) {
+  SDL_Window* win = (SDL_Window*)window;
+
+  return_value_if_fail(win != NULL && out_gl_context != NULL, RET_BAD_PARAMS);
+  if (out_renderer != NULL) {
+    *out_renderer = NULL;
+  }
+
+  *out_gl_context = SDL_GL_CreateContext(win);
+  if (*out_gl_context == NULL) {
+    log_error("awtk: SDL_GL_CreateContext 失败：%s\n", SDL_GetError());
+    return RET_FAIL;
+  }
+  SDL_GL_MakeCurrent(win, (SDL_GLContext)(*out_gl_context));
+
+  return RET_OK;
+}
+
+static ret_t be_gl3_make_current(void* window, void* gl_context) {
+  SDL_Window* win = (SDL_Window*)window;
+  static bool_t inited = FALSE;
+  int fw = 0;
+  int fh = 0;
+
+  return_value_if_fail(win != NULL, RET_BAD_PARAMS);
+  SDL_GL_MakeCurrent(win, (SDL_GLContext)gl_context);
+#ifdef AWTK_SDL3
+  SDL_GetWindowSizeInPixels(win, &fw, &fh);
+#else
+  SDL_GL_GetDrawableSize(win, &fw, &fh);
+#endif /*AWTK_SDL3*/
+  glViewport(0, 0, fw, fh);
+
+  if (!inited) {
+    inited = TRUE;
+    glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+  } else {
+    glClear(GL_STENCIL_BUFFER_BIT);
+  }
+
+  return RET_OK;
+}
+
+static ret_t be_gl3_swap(void* window, void* gl_context) {
+  (void)gl_context;
+  return_value_if_fail(window != NULL, RET_BAD_PARAMS);
+  SDL_GL_SwapWindow((SDL_Window*)window);
+
+  return RET_OK;
+}
+
+static lcd_t* be_gl3_create_lcd(native_window_t* win, void* renderer) {
+  (void)renderer;
+
+  /* lcd_nanovg -> lcd_vgcanvas（整段文字走 vgcanvas）-> vgcanvas_nanovg_plus */
+  return lcd_nanovg_init(win);
+}
+
+/* 不能是 const：入口里要往里写指纹（写只读页会当场访问违规）。 */
+static awtk_backend_t s_be_gl3 = {
+  AWTK_BACKEND_ABI_MAGIC,
+  0,
+  BE_BUILD_STAMP,
+  "gl3",
+  0,
+  NULL,
+  be_gl3_probe,
+  be_gl3_pre_window,
+  be_gl3_window_flags,
+  be_gl3_setup_window,
+  be_gl3_create_lcd,
+  NULL, /* create_vgcanvas：GPU 后端没有"画在帧缓存上"的 vgcanvas */
+  be_gl3_make_current,
+  be_gl3_swap,
+  NULL,
+};
+
+AWTK_BACKEND_ENTRY_DECLSPEC const awtk_backend_t* awtk_backend_entry(void) {
+  s_be_gl3.fingerprint = awtk_backend_abi_fingerprint();
+
+  return &s_be_gl3;
+}

@@ -20,6 +20,7 @@
  */
 
 #include "platforms/pc/sdl_api.h"
+#include "base/awtk_backend.h"
 #include "base/system_info.h"
 #include "base/window_manager.h"
 
@@ -272,7 +273,15 @@ static canvas_t* native_window_sdl_get_canvas(native_window_t* win) {
 }
 
 static ret_t native_window_sdl_gl_make_current(native_window_t* win) {
-#ifdef WITH_GPU_GL
+#ifdef AWTK_WITH_BACKEND_PLUGINS
+  native_window_sdl_t* sdl = NATIVE_WINDOW_SDL(win);
+  const awtk_backend_t* be = awtk_backend_current();
+  /* 视口、清屏这些是 GL 的事，交给后端做（核心这边不 include glad，也不碰 GL 函数） */
+  if (be != NULL && be->make_current != NULL) {
+    return be->make_current((void*)sdl->window, (void*)sdl->context);
+  }
+  return RET_OK;
+#elif defined(WITH_GPU_GL)
   int fw = 0;
   int fh = 0;
   native_window_sdl_t* sdl = NATIVE_WINDOW_SDL(win);
@@ -298,10 +307,15 @@ static ret_t native_window_sdl_gl_make_current(native_window_t* win) {
 }
 
 static ret_t native_window_sdl_swap_buffer(native_window_t* win) {
-#ifdef WITH_GPU_GL
+#ifdef AWTK_WITH_BACKEND_PLUGINS
+  native_window_sdl_t* sdl = NATIVE_WINDOW_SDL(win);
+  const awtk_backend_t* be = awtk_backend_current();
+  if (be != NULL && be->swap != NULL) {
+    return be->swap((void*)sdl->window, (void*)sdl->context);
+  }
+#elif defined(WITH_GPU_GL)
   native_window_sdl_t* sdl = NATIVE_WINDOW_SDL(win);
   SDL_GL_SwapWindow(sdl->window);
-#else
 #endif /*WITH_GPU_GL*/
 
   return RET_OK;
@@ -648,6 +662,9 @@ static native_window_t* native_window_create_internal(const char* title, uint32_
   native_window_t* win = NATIVE_WINDOW(obj);
   native_window_sdl_t* sdl = NATIVE_WINDOW_SDL(win);
   canvas_t* c = &(sdl->canvas);
+#ifdef AWTK_WITH_BACKEND_PLUGINS
+  const awtk_backend_t* be = NULL;
+#endif
 
 #ifndef NATIVE_WINDOW_NOT_RESIZABLE
   if (system_info()->app_type == APP_DESKTOP) {
@@ -655,7 +672,21 @@ static native_window_t* native_window_create_internal(const char* title, uint32_
   }
 #endif /*NATIVE_WINDOW_NOT_RESIZABLE*/
 
-#ifndef WITH_NANOVG_SOFT
+#ifdef AWTK_WITH_BACKEND_PLUGINS
+  /* 渲染后端是个 dll：挑一个（GL 后端自己会探 OpenGL，探不过就不选它，接着试软件渲染） */
+  if (awtk_backend_load(NULL) != RET_OK || awtk_backend_current() == NULL) {
+    log_error("awtk: 没有可用的渲染后端：%s\n", awtk_backend_error());
+    tk_object_unref(obj);
+    return NULL;
+  }
+  be = awtk_backend_current();
+  /* GL 的属性必须在 SDL_CreateWindow 之前定，所以先给后端一次说话的机会 */
+  if (be->pre_window != NULL) {
+    be->pre_window();
+  }
+  flags |= (be->window_flags == NULL) ? 0 : be->window_flags();
+  win->supported_opengl_antialias_hw = FALSE;
+#elif !defined(WITH_NANOVG_SOFT)
 #ifdef AWTK_SDL3
   flags |= SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #else
@@ -683,7 +714,14 @@ static native_window_t* native_window_create_internal(const char* title, uint32_
   sdl->window = SDL_CreateWindow(title, x, y, w, h, flags);
 #endif
 
-#ifdef WITH_NANOVG_SOFT
+#ifdef AWTK_WITH_BACKEND_PLUGINS
+  if (sdl->window != NULL && be->setup_window != NULL) {
+    if (be->setup_window((void*)sdl->window, (void**)&(sdl->context), (void**)&(sdl->render)) !=
+        RET_OK) {
+      log_error("awtk: 渲染后端 %s 建绘图上下文失败\n", be->name == NULL ? "?" : be->name);
+    }
+  }
+#elif defined(WITH_NANOVG_SOFT)
 #ifdef AWTK_SDL3
   sdl->render = SDL_CreateRenderer(sdl->window, NULL);
   if (sdl->render != NULL) {
@@ -725,7 +763,7 @@ static native_window_t* native_window_create_internal(const char* title, uint32_
   win->handle = sdl->window;
   win->vt = &s_native_window_vtable;
 
-#ifdef WITH_GPU_GL
+#if defined(WITH_GPU_GL) && !defined(AWTK_WITH_BACKEND_PLUGINS)
   sdl->context = SDL_GL_CreateContext(sdl->window);
   if (sdl->context == NULL) {
     log_debug("SDL_GL_CreateContext failed: %s\n", SDL_GetError());
@@ -740,7 +778,9 @@ static native_window_t* native_window_create_internal(const char* title, uint32_
   }
   win->rect = rect_init(x, y, w, h);
 
-#ifdef WITH_LCD_MONO
+#ifdef AWTK_WITH_BACKEND_PLUGINS
+  lcd = be->create_lcd(win, (void*)sdl->render);
+#elif defined(WITH_LCD_MONO)
   lcd = lcd_sdl2_mono_init(sdl->render);
 #else
 #ifdef WITH_NANOVG_SOFT

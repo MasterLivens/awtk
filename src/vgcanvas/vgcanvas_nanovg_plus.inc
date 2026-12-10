@@ -98,7 +98,9 @@ static ret_t vgcanvas_nanovg_plus_reset_curr_state(vgcanvas_t* vgcanvas) {
 }
 
 static ret_t vgcanvas_nanovg_plus_flush(vgcanvas_t* vgcanvas) {
-#ifdef WITH_GPU
+/* 这里要的是"渲染器在 GPU 上"，不是 font.c 里那套 WITH_GPU 字号约定
+   （插件模式下核心不定义 WITH_GPU，GPU 后端自己带 WITH_NANOVG_PLUS_GPU） */
+#if defined(WITH_GPU) || defined(WITH_NANOVG_PLUS_GPU)
   nvgp_context_t* vg = ((vgcanvas_nanovg_plus_t*)vgcanvas)->vg;
   nvgp_end_frame(vg);
 #endif
@@ -682,7 +684,7 @@ static float_t vgcanvas_nanovg_plus_measure_text(vgcanvas_t* vgcanvas, const cha
   return w;
 }
 
-#ifdef WITH_GPU
+#if defined(WITH_GPU) || defined(WITH_NANOVG_PLUS_GPU)
 static ret_t vgcanvas_nanovg_plus_get_text_metrics(vgcanvas_t* vgcanvas, float_t* ascent,
                                                    float_t* descent, float_t* line_hight) {
   font_size_t font_size = vgcanvas_nanovg_plus_text_to_font_size(vgcanvas->font_size);

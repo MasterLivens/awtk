@@ -252,7 +252,7 @@ set_target_properties(awtk_gpinyin PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUI
 awtk_apply_platform_compile_options(awtk_gpinyin)
 awtk_apply_common_compile_definitions(awtk_gpinyin)
 
-if(AWTK_SOFT_RENDER)
+if(AWTK_SOFT_RENDER OR AWTK_BACKEND_PLUGINS)
   # 软件渲染三件套：nanovg 核心 + nanovg 的 AGGE 适配层 + AGGE 光栅化器（C++）
   file(GLOB AWTK_NANOVG_SRC CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/3rd/nanovg/base/*.c")
   add_library(awtk_nanovg STATIC ${AWTK_NANOVG_SRC})
@@ -290,8 +290,18 @@ if(AWTK_SOFT_RENDER)
   awtk_apply_common_compile_definitions(awtk_agge)
 
   # 静态库合并顺序有讲究：适配层 -> nanovg -> agge
-  set(AWTK_NANOVG_BACKEND_TARGET awtk_nanovg_agge awtk_nanovg awtk_agge)
-else()
+  set(AWTK_BE_SOFT_THIRD_PARTY awtk_nanovg_agge awtk_nanovg awtk_agge)
+  if(AWTK_SOFT_RENDER)
+    set(AWTK_NANOVG_BACKEND_TARGET ${AWTK_BE_SOFT_THIRD_PARTY})
+  endif()
+  # 插件模式下这些要带软渲染的宏（核心的公共宏里故意没有）
+  target_compile_definitions(awtk_nanovg PRIVATE WITH_NANOVG_SOFT)
+  target_compile_definitions(awtk_nanovg_agge PRIVATE WITH_NANOVG_SOFT WITH_NANOVG_AGGE)
+endif()
+
+# GPU 那套（nanovg_plus）：GPU 配置下链进核心；插件模式下链进 awtk_be_gl3.dll。
+# 插件模式下两套都要编出来（一份给 GPU dll，一份给软件 dll）。
+if(NOT AWTK_SOFT_RENDER OR AWTK_BACKEND_PLUGINS)
 file(GLOB AWTK_NANOVG_PLUS_SRC CONFIGURE_DEPENDS
   "${CMAKE_SOURCE_DIR}/3rd/nanovg_plus/base/*.c"
   "${CMAKE_SOURCE_DIR}/3rd/nanovg_plus/gl/*.c"
@@ -307,7 +317,19 @@ target_include_directories(awtk_nanovg_plus PUBLIC
 awtk_apply_platform_compile_options(awtk_nanovg_plus)
 awtk_apply_common_compile_definitions(awtk_nanovg_plus)
 target_link_libraries(awtk_nanovg_plus PRIVATE "$<LINK_ONLY:${AWTK_SDL_LINK_TARGET}>")
-  set(AWTK_NANOVG_BACKEND_TARGET awtk_nanovg_plus)
+  set(AWTK_BE_GL3_THIRD_PARTY awtk_nanovg_plus)
+  if(NOT AWTK_BACKEND_PLUGINS)
+    set(AWTK_NANOVG_BACKEND_TARGET awtk_nanovg_plus)
+  else()
+    # 插件模式：这些的宏由下面的 awtk_apply_common_compile_definitions 给成"核心那套"，
+    # GL 自己的宏得单独补
+    target_compile_definitions(awtk_nanovg_plus PRIVATE
+      WITH_NANOVG_PLUS_GPU WITH_NANOVG_GPU WITH_GPU_GL WITH_GPU_GL3 NVGP_GL3)
+  endif()
+endif()
+if(AWTK_BACKEND_PLUGINS)
+  # 核心不链任何渲染器：谁用谁链（awtk_be_gl3 链 nanovg_plus，awtk_be_soft 链 agge 那三件）
+  set(AWTK_NANOVG_BACKEND_TARGET "")
 endif()
 
 set(AWTK_NFD_BUILT FALSE)
