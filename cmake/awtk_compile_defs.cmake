@@ -90,6 +90,9 @@ function(awtk_apply_common_compile_definitions _target)
 
   if(AWTK_VGCANVAS STREQUAL "CAIRO")
     message(FATAL_ERROR "AWTK_VGCANVAS=CAIRO is not wired in CMake yet")
+  elseif(AWTK_SOFT_RENDER)
+    # 软件渲染：nanovg + AGGE（CPU 光栅化），不需要 OpenGL，没显卡驱动的机器也能跑
+    target_compile_definitions(${_target} PRIVATE WITH_NANOVG_SOFT WITH_NANOVG_AGGE)
   elseif(AWTK_VGCANVAS STREQUAL "NANOVG_PLUS")
     target_compile_definitions(${_target} PRIVATE
       WITH_NANOVG_PLUS_GPU
@@ -109,12 +112,13 @@ function(awtk_apply_common_compile_definitions _target)
 
   # LCD path defaults for NANOVG_PLUS + desktop GL3 (matches awtk_config.py)
   set(_lcd "SDL_GPU")
-  if(AWTK_VGCANVAS STREQUAL "NANOVG_PLUS" AND AWTK_NANOVG_BACKEND STREQUAL "AGGE")
+  if(AWTK_SOFT_RENDER)
     set(_lcd "SDL_FB")
   endif()
   if(_lcd STREQUAL "SDL_GPU")
     target_compile_definitions(${_target} PRIVATE WITH_GPU WITH_VGCANVAS_LCD ${_awtk_font_def})
   else()
-    target_compile_definitions(${_target} PRIVATE ${_awtk_font_def} WITH_BITMAP_BGRA WITH_NANOVG_SOFT WITH_FB_BGR565=1)
+    # 32 位 BGRA 帧缓存（SDL2 那边用 ARGB8888 纹理）；要 16 位才需要 WITH_FB_BGR565
+    target_compile_definitions(${_target} PRIVATE ${_awtk_font_def} WITH_BITMAP_BGRA WITH_NANOVG_SOFT)
   endif()
 endfunction()

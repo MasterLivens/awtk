@@ -53,7 +53,7 @@ else()
   add_library(awtk STATIC "${CMAKE_CURRENT_SOURCE_DIR}/cmake/empty.c")
 endif()
 
-set_target_properties(awtk PROPERTIES OUTPUT_NAME "awtk" LINKER_LANGUAGE CXX)
+set_target_properties(awtk PROPERTIES OUTPUT_NAME "${AWTK_OUTPUT_NAME}" LINKER_LANGUAGE CXX)
 if(AWTK_WINDOWS_MINGW)
   set_target_properties(awtk PROPERTIES PREFIX "")
 endif()

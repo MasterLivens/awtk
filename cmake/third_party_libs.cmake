@@ -252,6 +252,46 @@ set_target_properties(awtk_gpinyin PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUI
 awtk_apply_platform_compile_options(awtk_gpinyin)
 awtk_apply_common_compile_definitions(awtk_gpinyin)
 
+if(AWTK_SOFT_RENDER)
+  # 软件渲染三件套：nanovg 核心 + nanovg 的 AGGE 适配层 + AGGE 光栅化器（C++）
+  file(GLOB AWTK_NANOVG_SRC CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/3rd/nanovg/base/*.c")
+  add_library(awtk_nanovg STATIC ${AWTK_NANOVG_SRC})
+  target_include_directories(awtk_nanovg PUBLIC
+    "${CMAKE_SOURCE_DIR}/3rd/nanovg"
+    "${CMAKE_SOURCE_DIR}/3rd/nanovg/base"
+    "${CMAKE_SOURCE_DIR}/3rd"
+    "${CMAKE_SOURCE_DIR}/src"
+  )
+  awtk_apply_platform_compile_options(awtk_nanovg)
+  awtk_apply_common_compile_definitions(awtk_nanovg)
+
+  file(GLOB AWTK_NANOVG_AGGE_SRC CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/3rd/nanovg/agge/*.cpp")
+  add_library(awtk_nanovg_agge STATIC ${AWTK_NANOVG_AGGE_SRC})
+  target_include_directories(awtk_nanovg_agge PUBLIC
+    "${CMAKE_SOURCE_DIR}/3rd/nanovg"
+    "${CMAKE_SOURCE_DIR}/3rd/nanovg/base"
+    "${CMAKE_SOURCE_DIR}/3rd/nanovg/agge"
+    "${CMAKE_SOURCE_DIR}/3rd/agge"
+    "${CMAKE_SOURCE_DIR}/3rd"
+    "${CMAKE_SOURCE_DIR}/src"
+  )
+  set_target_properties(awtk_nanovg_agge PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED ON)
+  awtk_apply_platform_compile_options(awtk_nanovg_agge)
+  awtk_apply_common_compile_definitions(awtk_nanovg_agge)
+
+  file(GLOB AWTK_AGGE_SRC CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/3rd/agge/agge/*.cpp")
+  add_library(awtk_agge STATIC ${AWTK_AGGE_SRC})
+  target_include_directories(awtk_agge PUBLIC
+    "${CMAKE_SOURCE_DIR}/3rd/agge"
+    "${CMAKE_SOURCE_DIR}/3rd"
+  )
+  set_target_properties(awtk_agge PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED ON)
+  awtk_apply_platform_compile_options(awtk_agge)
+  awtk_apply_common_compile_definitions(awtk_agge)
+
+  # 静态库合并顺序有讲究：适配层 -> nanovg -> agge
+  set(AWTK_NANOVG_BACKEND_TARGET awtk_nanovg_agge awtk_nanovg awtk_agge)
+else()
 file(GLOB AWTK_NANOVG_PLUS_SRC CONFIGURE_DEPENDS
   "${CMAKE_SOURCE_DIR}/3rd/nanovg_plus/base/*.c"
   "${CMAKE_SOURCE_DIR}/3rd/nanovg_plus/gl/*.c"
@@ -267,6 +307,8 @@ target_include_directories(awtk_nanovg_plus PUBLIC
 awtk_apply_platform_compile_options(awtk_nanovg_plus)
 awtk_apply_common_compile_definitions(awtk_nanovg_plus)
 target_link_libraries(awtk_nanovg_plus PRIVATE "$<LINK_ONLY:${AWTK_SDL_LINK_TARGET}>")
+  set(AWTK_NANOVG_BACKEND_TARGET awtk_nanovg_plus)
+endif()
 
 set(AWTK_NFD_BUILT FALSE)
 if(AWTK_WITH_NFD)
@@ -342,7 +384,7 @@ set(AWTK_THIRD_PARTY_TARGETS
   awtk_linebreak
   awtk_svgtiny
   awtk_gpinyin
-  awtk_nanovg_plus
+  ${AWTK_NANOVG_BACKEND_TARGET}
 )
 if(AWTK_NFD_BUILT)
   list(APPEND AWTK_THIRD_PARTY_TARGETS awtk_nfd)

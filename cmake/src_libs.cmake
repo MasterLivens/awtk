@@ -28,6 +28,11 @@ set(AWTK_SRC_INCLUDES
   "${CMAKE_SOURCE_DIR}/tools"
   "${CMAKE_SOURCE_DIR}/3rd/nanovg_plus/gl"
   "${CMAKE_SOURCE_DIR}/3rd/nanovg_plus/base"
+  # 软件渲染（AGGE）那套的头文件位置；GPU 版用不到，放着无害
+  "${CMAKE_SOURCE_DIR}/3rd/nanovg"
+  "${CMAKE_SOURCE_DIR}/3rd/nanovg/base"
+  "${CMAKE_SOURCE_DIR}/3rd/nanovg/agge"
+  "${CMAKE_SOURCE_DIR}/3rd/agge"
   "${CMAKE_SOURCE_DIR}/3rd/svgtiny/include"
   "${CMAKE_SOURCE_DIR}/res"
   ${_cw_inc}
@@ -68,10 +73,21 @@ set(_base_src
   "${CMAKE_SOURCE_DIR}/src/lcd/lcd_nanovg.c"
   "${CMAKE_SOURCE_DIR}/src/main_loop/main_loop_sdl.c"
   "${CMAKE_SOURCE_DIR}/src/input_methods/input_method_creator.c"
-  "${CMAKE_SOURCE_DIR}/src/vgcanvas/vgcanvas_nanovg_plus.c"
-  "${CMAKE_SOURCE_DIR}/src/vgcanvas/vgcanvas_nanovg_gl2.c"
-  "${CMAKE_SOURCE_DIR}/src/vgcanvas/vgcanvas_nanovg_gl3.c"
 )
+# 画布实现二选一：GPU（nanovg_plus + OpenGL）或软件（nanovg + AGGE + SDL 帧缓存）
+if(AWTK_SOFT_RENDER)
+  list(APPEND _base_src
+    "${CMAKE_SOURCE_DIR}/src/vgcanvas/vgcanvas_nanovg_soft.c"
+    "${CMAKE_SOURCE_DIR}/src/vgcanvas/vgcanvas_nanovg_gl_stub.c"
+    "${CMAKE_SOURCE_DIR}/src/lcd/lcd_sdl2.c"
+  )
+else()
+  list(APPEND _base_src
+    "${CMAKE_SOURCE_DIR}/src/vgcanvas/vgcanvas_nanovg_plus.c"
+    "${CMAKE_SOURCE_DIR}/src/vgcanvas/vgcanvas_nanovg_gl2.c"
+    "${CMAKE_SOURCE_DIR}/src/vgcanvas/vgcanvas_nanovg_gl3.c"
+  )
+endif()
 file(GLOB _base_glob CONFIGURE_DEPENDS
   "${CMAKE_SOURCE_DIR}/src/layouters/*.c"
   "${CMAKE_SOURCE_DIR}/src/base/*.c"
@@ -241,7 +257,7 @@ list(APPEND AWTK_CORE_STATIC_LIBS
   awtk_miniz
   awtk_tkc_core
   awtk_mbedtls
-  awtk_nanovg_plus
+  ${AWTK_NANOVG_BACKEND_TARGET}
 )
 
 # HarfBuzz（合并文件 amalgamation），仅在开文字排版时编译；经与 3rd/harfbuzz/SConscript 对齐。

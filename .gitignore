@@ -39,4 +39,6 @@ README.md.download
 manifest.txt 
 test.xml
 build/
+build_ft/
+build_soft/
 tools/data/UnicodeData.txt

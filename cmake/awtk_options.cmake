@@ -19,6 +19,18 @@ set(AWTK_TOOLS_NAME "" CACHE STRING "Windows: empty for MSVC, 'mingw' for MinGW 
 set(AWTK_INPUT_ENGINE "pinyin" CACHE STRING "null|spinyin|t9|t9ext|pinyin")
 set(AWTK_VGCANVAS "NANOVG_PLUS" CACHE STRING "NANOVG|NANOVG_PLUS|CAIRO")
 set(AWTK_NANOVG_BACKEND "GL3" CACHE STRING "GLES2|GLES3|GL3|AGGE (valid combos depend on VGCANVAS)")
+set_property(CACHE AWTK_NANOVG_BACKEND PROPERTY STRINGS GLES2 GLES3 GL3 AGGE)
+
+# AGGE = 软件渲染（CPU 光栅化，完全不碰 OpenGL）；GL3/GLES2/GLES3 = GPU 渲染。
+if(AWTK_NANOVG_BACKEND STREQUAL "AGGE")
+  set(AWTK_SOFT_RENDER ON)
+else()
+  set(AWTK_SOFT_RENDER OFF)
+endif()
+
+# 两份 AWTK 并排放（比如同一个包里 pigui.exe 配 awtk.dll、pigui-soft.exe 配 awtk_soft.dll）时，
+# 用这个改名，免得两个 awtk.dll 抢同一个名字。
+set(AWTK_OUTPUT_NAME "awtk" CACHE STRING "Output name of libawtk (e.g. awtk_soft for the software-render build)")
 set(AWTK_OPENGL_ANTIALIAS "SW" CACHE STRING "HW|SW|NONE")
 set(AWTK_LCD_COLOR_FORMAT "" CACHE STRING "bgr565|bgra8888|mono or empty for defaults")
 set(AWTK_WIN32_RES "" CACHE FILEPATH "Optional Windows .res path (WIN32_RES)")
