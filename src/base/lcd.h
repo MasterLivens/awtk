@@ -413,9 +413,10 @@ ret_t lcd_set_font_name(lcd_t* lcd, const char* name);
 
 /**
  * @method lcd_set_font_size
- * 设置字体大小。
+ * 设置字号（单位：设备像素）。
+ * 备注：样式和上层 API 里的字号是磅，磅→像素的换算在 canvas_set_font 里已经做过，这里不再换。
  * @param {lcd_t*} lcd lcd对象。
- * @param {uint32_t} font_size 字体大小。
+ * @param {uint32_t} font_size 字号（设备像素）。
  *
  * @return {ret_t} 返回RET_OK表示成功，否则表示失败。
  */

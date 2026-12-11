@@ -16,7 +16,7 @@ static ret_t vgcanvas_nanovg_image_orientation_matrix(NVGcontext* vg, bitmap_t* 
 static font_size_t vgcanvas_nanovg_text_to_font_size(float_t size) {
   int32_t font_size = tk_roundi(size);
   if (font_size <= 0) {
-    font_size = TK_DEFAULT_FONT_SIZE;
+    font_size = (int32_t)font_point_to_pixel(TK_DEFAULT_FONT_SIZE);
   }
   return (font_size_t)font_size;
 }
@@ -460,7 +460,7 @@ static ret_t vgcanvas_nanovg_fill_text(vgcanvas_t* vgcanvas, const char* text, f
   NVGcontext* vg = ((vgcanvas_nanovg_t*)vgcanvas)->vg;
   font_t* font = font_manager_get_font(font_manager(), vgcanvas->font, font_size);
   return_value_if_fail(font != NULL && wstr_set_utf8(&canvas->tmp_wstr, text) == RET_OK, RET_FAIL);
-  ret = font_init_glyphs(font, &glyphs, canvas->tmp_wstr.str, canvas->tmp_wstr.size,
+  ret = font_init_glyphs_px(font, &glyphs, canvas->tmp_wstr.str, canvas->tmp_wstr.size,
                          font_size, NULL);
   if (ret == RET_OK) {
     ret = vgcanvas_fill_text_by_glyphs(vgcanvas, &glyphs, 0, glyphs_get_length(&glyphs), x, y,
@@ -526,7 +526,7 @@ static float_t vgcanvas_nanovg_measure_text(vgcanvas_t* vgcanvas, const char* te
   NVGcontext* vg = ((vgcanvas_nanovg_t*)vgcanvas)->vg;
   font_t* font = font_manager_get_font(font_manager(), vgcanvas->font, font_size);
   return_value_if_fail(font != NULL && wstr_set_utf8(&canvas->tmp_wstr, text) == RET_OK, 0.0f);
-  if (font_init_glyphs(font, &glyphs, canvas->tmp_wstr.str, canvas->tmp_wstr.size,
+  if (font_init_glyphs_px(font, &glyphs, canvas->tmp_wstr.str, canvas->tmp_wstr.size,
                        font_size, NULL) == RET_OK) {
     w = glyphs_measure(&glyphs, 0, glyphs_get_length(&glyphs));
     glyphs_deinit(&glyphs);
@@ -543,7 +543,7 @@ static ret_t vgcanvas_nanovg_get_text_metrics(vgcanvas_t* vgcanvas, float_t* asc
   font_size_t font_size = vgcanvas_nanovg_text_to_font_size(vgcanvas->font_size);
   font_t* font = font_manager_get_font(font_manager(), vgcanvas->font, font_size);
   return_value_if_fail(font != NULL, RET_BAD_PARAMS);
-  font_vmetrics_t vmetrics = font_get_vmetrics(font, font_size);
+  font_vmetrics_t vmetrics = font_get_vmetrics_px(font, font_size);
   if (ascent != NULL) {
     *ascent = vmetrics.ascent;
   }

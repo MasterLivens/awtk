@@ -33,7 +33,7 @@ typedef struct _font_cmp_info_t {
 } font_cmp_info_t;
 
 static int32_t font_cmp(font_t* font, font_cmp_info_t* info) {
-  if (font_match(font, info->name, info->size)) {
+  if (font_match_px(font, info->name, info->size)) {
     return 0;
   }
 

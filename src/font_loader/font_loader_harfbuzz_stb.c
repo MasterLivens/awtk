@@ -253,7 +253,7 @@ static ret_t font_hb_stb_init_glyphs(font_t* f, glyphs_t* glyphs, const wchar_t*
   hb_direction_t* direction = NULL;
   hb_codepoint_t* codepoint = NULL;
   font_hb_stb_t* font = (font_hb_stb_t*)f;
-  font_vmetrics_t vmetrics = font_get_vmetrics(f, font_size);
+  font_vmetrics_t vmetrics = font_get_vmetrics_px(f, font_size);
   float_t scale = font_hb_stb_get_scale(&(font->stb_font), font_size);
 
   if (params->shaping) {

@@ -274,7 +274,7 @@ static ret_t vgcanvas_nanovg_soft_text_init_glyphs(vgcanvas_nanovg_t* canvas, gl
                         RET_FAIL);
 
   font = canvas->awtk_font != NULL ? canvas->awtk_font : canvas->awtk_fallback_font;
-  return_value_if_fail(font_init_glyphs(font, glyphs, canvas->tmp_wstr.str, canvas->tmp_wstr.size,
+  return_value_if_fail(font_init_glyphs_px(font, glyphs, canvas->tmp_wstr.str, canvas->tmp_wstr.size,
                                         canvas->awtk_font_size, NULL) == RET_OK,
                         RET_FAIL);
 
@@ -308,7 +308,7 @@ static ret_t vgcanvas_nanovg_soft_text_get_text_metrics(vgcanvas_t* vgcanvas, fl
   return_value_if_fail(ret == RET_OK, RET_FAIL);
 
   metrics =
-      font_get_vmetrics(canvas->awtk_font != NULL ? canvas->awtk_font : canvas->awtk_fallback_font,
+      font_get_vmetrics_px(canvas->awtk_font != NULL ? canvas->awtk_font : canvas->awtk_fallback_font,
                         canvas->awtk_font_size);
   if (ascent != NULL) {
     *ascent = (float_t)metrics.ascent;
@@ -355,7 +355,7 @@ static ret_t vgcanvas_nanovg_soft_text_fill_text(vgcanvas_t* vgcanvas, const cha
   ret = vgcanvas_nanovg_soft_text_init_glyphs(canvas, &glyphs);
   return_value_if_fail(ret == RET_OK, ret);
   metrics =
-      font_get_vmetrics(canvas->awtk_font != NULL ? canvas->awtk_font : canvas->awtk_fallback_font,
+      font_get_vmetrics_px(canvas->awtk_font != NULL ? canvas->awtk_font : canvas->awtk_fallback_font,
                         canvas->awtk_font_size);
 
   text_len = glyphs_get_length(&glyphs);

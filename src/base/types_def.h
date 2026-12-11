@@ -291,8 +291,10 @@ typedef enum _app_type_t {
 #define WITH_VGCANVAS 1
 #endif /*defined(WITH_NANOVG_SOFT) || defined(WITH_NANOVG_GPU)*/
 
+/** 默认字号，单位：磅（point）。磅→像素见 font_set_dpi：pixel = round(point * dpi / 72)，
+ *  16 磅在 96 DPI 下约 21 像素（以前这个值是 18 像素，等于默认字号放大了 20%）。*/
 #ifndef TK_DEFAULT_FONT_SIZE
-#define TK_DEFAULT_FONT_SIZE 18
+#define TK_DEFAULT_FONT_SIZE 16
 #endif /*TK_DEFAULT_FONT_SIZE*/
 
 #define TK_MAX_FPS 60

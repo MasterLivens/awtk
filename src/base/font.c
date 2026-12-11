@@ -48,16 +48,60 @@ static ret_t glyphs_on_destroy_emitter(void* ctx) {
   return RET_OK;
 }
 
+static float_t s_font_dpi = TK_FONT_DEFAULT_DPI;
+
+ret_t font_set_dpi(float_t dpi) {
+  return_value_if_fail(dpi >= 1 && dpi <= 1000, RET_BAD_PARAMS);
+
+  s_font_dpi = dpi;
+  return RET_OK;
+}
+
+float_t font_get_dpi(void) {
+  return s_font_dpi;
+}
+
+uint32_t font_pointf_to_pixel(float_t point) {
+  float_t pixel = point * s_font_dpi / TK_FONT_DEFAULT_DPI;
+
+  if (pixel <= 0) {
+    return 0;
+  }
+  if (pixel > TK_FONT_MAX_PIXEL_SIZE) {
+    pixel = TK_FONT_MAX_PIXEL_SIZE;
+  }
+
+  return (uint32_t)tk_roundi(pixel);
+}
+
+uint32_t font_point_to_pixel(font_size_t point) {
+  return font_pointf_to_pixel((float_t)point);
+}
+
+font_size_t font_pixel_to_point(uint32_t pixel) {
+  return (font_size_t)tk_roundi((float_t)pixel * TK_FONT_DEFAULT_DPI / s_font_dpi);
+}
+
 ret_t font_get_glyph(font_t* f, wchar_t chr, font_size_t font_size, glyph_t* g) {
+  return font_get_glyph_px(f, chr, (font_size_t)font_point_to_pixel(font_size), g);
+}
+
+ret_t font_get_glyph_px(font_t* f, wchar_t chr, font_size_t pixel_size, glyph_t* g) {
   return_value_if_fail(f != NULL && f->get_glyph != NULL && g != NULL, RET_BAD_PARAMS);
 #ifdef WITH_GPU
-  if (system_info() != NULL) font_size *= system_info()->device_pixel_ratio;
+  if (system_info() != NULL) pixel_size *= system_info()->device_pixel_ratio;
 #endif
-  return f->get_glyph(f, chr, font_size, g);
+  return f->get_glyph(f, chr, pixel_size, g);
 }
 
 ret_t font_init_glyphs(font_t* f, glyphs_t* glyphs, const wchar_t* str, uint32_t len,
                        font_size_t font_size, font_raster_params_t* params) {
+  return font_init_glyphs_px(f, glyphs, str, len, (font_size_t)font_point_to_pixel(font_size),
+                             params);
+}
+
+ret_t font_init_glyphs_px(font_t* f, glyphs_t* glyphs, const wchar_t* str, uint32_t len,
+                          font_size_t pixel_size, font_raster_params_t* params) {
   ret_t ret = RET_OK;
   return_value_if_fail(f != NULL && glyphs != NULL && str != NULL && len > 0, RET_BAD_PARAMS);
   return_value_if_fail(f->init_glyphs != NULL, RET_NOT_IMPL);
@@ -68,11 +112,11 @@ ret_t font_init_glyphs(font_t* f, glyphs_t* glyphs, const wchar_t* str, uint32_t
     params = &f->params;
   }
 #ifdef WITH_GPU
-  if (system_info() != NULL) font_size *= system_info()->device_pixel_ratio;
+  if (system_info() != NULL) pixel_size *= system_info()->device_pixel_ratio;
 #endif
 
   // 无 shaping 时也必须走加载器路径，避免 glyphs_t 引用字体缓存。
-  ret = f->init_glyphs(f, glyphs, str, len, font_size, params);
+  ret = f->init_glyphs(f, glyphs, str, len, pixel_size, params);
 
   if (ret == RET_OK) {
     int32_t id =
@@ -85,10 +129,15 @@ ret_t font_init_glyphs(font_t* f, glyphs_t* glyphs, const wchar_t* str, uint32_t
 
 glyphs_t* font_create_glyphs(font_t* f, const wchar_t* str, uint32_t len, font_size_t font_size,
                              font_raster_params_t* params) {
+  return font_create_glyphs_px(f, str, len, (font_size_t)font_point_to_pixel(font_size), params);
+}
+
+glyphs_t* font_create_glyphs_px(font_t* f, const wchar_t* str, uint32_t len,
+                                font_size_t pixel_size, font_raster_params_t* params) {
   glyphs_t* glyphs = TKMEM_ZALLOC(glyphs_t);
   return_value_if_fail(glyphs != NULL, NULL);
 
-  if (font_init_glyphs(f, glyphs, str, len, font_size, params) != RET_OK) {
+  if (font_init_glyphs_px(f, glyphs, str, len, pixel_size, params) != RET_OK) {
     TKMEM_FREE(glyphs);
     return NULL;
   }
@@ -119,18 +168,26 @@ ret_t font_shrink_cache(font_t* f, uint32_t cache_size) {
 }
 
 font_vmetrics_t font_get_vmetrics(font_t* f, font_size_t font_size) {
-  font_vmetrics_t vmetrics = {font_size, 0, 0};
+  return font_get_vmetrics_px(f, (font_size_t)font_point_to_pixel(font_size));
+}
+
+font_vmetrics_t font_get_vmetrics_px(font_t* f, font_size_t pixel_size) {
+  font_vmetrics_t vmetrics = {pixel_size, 0, 0};
   if (f != NULL && f->get_vmetrics != NULL) {
-    return f->get_vmetrics(f, font_size);
+    return f->get_vmetrics(f, pixel_size);
   } else {
     return vmetrics;
   }
 }
 
 bool_t font_match(font_t* f, const char* name, font_size_t font_size) {
+  return font_match_px(f, name, (font_size_t)font_point_to_pixel(font_size));
+}
+
+bool_t font_match_px(font_t* f, const char* name, font_size_t pixel_size) {
   return_value_if_fail(f != NULL && f->match != NULL, FALSE);
 
-  return f->match(f, name, font_size);
+  return f->match(f, name, pixel_size);
 }
 
 ret_t font_destroy(font_t* f) {

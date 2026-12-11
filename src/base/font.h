@@ -26,6 +26,12 @@
 
 BEGIN_C_DECLS
 
+/** 字号换算的默认 DPI：1 磅 == 1 像素，即不调 font_set_dpi 时磅和像素等价（与老行为一致）。 */
+#define TK_FONT_DEFAULT_DPI 72.0f
+
+/** font_size_t 是 uint16_t：DPI / 放大倍数再大，像素字号也得夹在这个上限下面。 */
+#define TK_FONT_MAX_PIXEL_SIZE 0xFFFFu
+
 /**
  * @enum font_bidi_type_t
  * @annotation ["scriptable"]
@@ -517,14 +523,73 @@ struct _font_t {
 };
 
 /**
+ * @method font_set_dpi
+ * 设置字号换算用的设备 DPI。
+ * 备注：
+ * 1.样式名（font_size）和这里所有 API 里的字号，单位都是**磅（point）**；
+ *   名字里带 pixel 的 API 才收/给设备像素。
+ * 2.换算式：pixel = round(point * dpi / 72)。默认 TK_FONT_DEFAULT_DPI（72），即 1pt == 1px，
+ *   不调本函数时行为与以前一致。
+ * 3.DPI 由各平台的应用层从系统取后送进来（本函数不关心它从哪来，以保持库层的平台无关）。
+ * @param {float_t} dpi 设备 DPI（必须 >= 1）。
+ *
+ * @return {ret_t} 返回RET_OK表示成功，否则表示失败。
+ */
+ret_t font_set_dpi(float_t dpi);
+
+/**
+ * @method font_get_dpi
+ * 获取字号换算用的设备 DPI。
+ * @return {float_t} 返回设备 DPI。
+ */
+float_t font_get_dpi(void);
+
+/**
+ * @method font_pointf_to_pixel
+ * 把磅（point）字号换算成设备像素（带小数的字号在这里才取整）。
+ * @param {float_t} point 字号（磅）。
+ *
+ * @return {uint32_t} 返回设备像素字号。
+ */
+uint32_t font_pointf_to_pixel(float_t point);
+
+/**
+ * @method font_point_to_pixel
+ * 把磅（point）字号换算成设备像素。
+ * @param {font_size_t} point 字号（磅）。
+ *
+ * @return {uint32_t} 返回设备像素字号。
+ */
+uint32_t font_point_to_pixel(font_size_t point);
+
+/**
+ * @method font_pixel_to_point
+ * 把设备像素字号反算成磅（point）。
+ * @param {uint32_t} pixel 字号（设备像素）。
+ *
+ * @return {font_size_t} 返回字号（磅）。
+ */
+font_size_t font_pixel_to_point(uint32_t pixel);
+
+/**
  * @method font_get_vmetrics
  * 获取字体的高度信息。
  * @param {font_t*} font font对象。
- * @param {font_size_t} font_size 字体大小。
+ * @param {font_size_t} font_size 字号（单位：磅）。
  *
  * @return {font_vmetrics_t} 返回字体的高度信息。
  */
 font_vmetrics_t font_get_vmetrics(font_t* font, font_size_t font_size);
+
+/**
+ * @method font_get_vmetrics_px
+ * 获取字体的高度信息（字号以设备像素给定）。
+ * @param {font_t*} font font对象。
+ * @param {font_size_t} pixel_size 字号（单位：设备像素）。
+ *
+ * @return {font_vmetrics_t} 返回字体的高度信息。
+ */
+font_vmetrics_t font_get_vmetrics_px(font_t* font, font_size_t pixel_size);
 
 /**
  * @method font_match
@@ -532,11 +597,23 @@ font_vmetrics_t font_get_vmetrics(font_t* font, font_size_t font_size);
  *
  * @param {font_t*} font font对象。
  * @param {const char*} font_name 字体名称。
- * @param {font_size_t} font_size 字体大小。
+ * @param {font_size_t} font_size 字号（单位：磅）。
  *
  * @return {bool_t} 返回TRUE表示成功，FALSE表示失败。
  */
 bool_t font_match(font_t* font, const char* font_name, font_size_t font_size);
+
+/**
+ * @method font_match_px
+ * 检查当前字体是否与指定名称和大小的字模相匹配（大小以设备像素给定）。
+ *
+ * @param {font_t*} font font对象。
+ * @param {const char*} font_name 字体名称。
+ * @param {font_size_t} pixel_size 字号（单位：设备像素）。
+ *
+ * @return {bool_t} 返回TRUE表示成功，FALSE表示失败。
+ */
+bool_t font_match_px(font_t* font, const char* font_name, font_size_t pixel_size);
 
 /**
  * @method font_get_glyph
@@ -544,12 +621,25 @@ bool_t font_match(font_t* font, const char* font_name, font_size_t font_size);
  *
  * @param {font_t*} font font对象。
  * @param {wchar_t} chr 字符。
- * @param {font_size_t} font_size 字体大小。
+ * @param {font_size_t} font_size 字号（单位：磅）。
  * @param {glyph_t*} glyph 返回字模数据。
  *
  * @return {ret_t} 返回RET_OK表示成功，否则表示失败。
  */
 ret_t font_get_glyph(font_t* font, wchar_t chr, font_size_t font_size, glyph_t* glyph);
+
+/**
+ * @method font_get_glyph_px
+ * 获取指定字符和大小的字模（大小以设备像素给定）。
+ *
+ * @param {font_t*} font font对象。
+ * @param {wchar_t} chr 字符。
+ * @param {font_size_t} pixel_size 字号（单位：设备像素）。
+ * @param {glyph_t*} glyph 返回字模数据。
+ *
+ * @return {ret_t} 返回RET_OK表示成功，否则表示失败。
+ */
+ret_t font_get_glyph_px(font_t* font, wchar_t chr, font_size_t pixel_size, glyph_t* glyph);
 
 /**
  * @method font_init_glyphs
@@ -563,13 +653,28 @@ ret_t font_get_glyph(font_t* font, wchar_t chr, font_size_t font_size, glyph_t* 
  * @param {glyphs_t*} glyphs 返回的字模列表对象。
  * @param {const wchar_t*} str 字符串。
  * @param {uint32_t} len 字符串长度。
- * @param {font_size_t} font_size 字体大小。
+ * @param {font_size_t} font_size 字号（单位：磅）。
  * @param {font_raster_params_t*} params 属性。（如果该参数为 NULL，就使用 font_t 对象的 params 属性）
  *
  * @return {ret_t} 返回RET_OK表示成功，否则表示失败。
  */
 ret_t font_init_glyphs(font_t* f, glyphs_t* glyphs, const wchar_t* str, uint32_t len,
                        font_size_t font_size, font_raster_params_t* params);
+
+/**
+ * @method font_init_glyphs_px
+ * 初始化字模列表对象（字号以设备像素给定），其余同 font_init_glyphs。
+ * @param {font_t*} font font对象。
+ * @param {glyphs_t*} glyphs 返回的字模列表对象。
+ * @param {const wchar_t*} str 字符串。
+ * @param {uint32_t} len 字符串长度。
+ * @param {font_size_t} pixel_size 字号（单位：设备像素）。
+ * @param {font_raster_params_t*} params 属性。（如果该参数为 NULL，就使用 font_t 对象的 params 属性）
+ *
+ * @return {ret_t} 返回RET_OK表示成功，否则表示失败。
+ */
+ret_t font_init_glyphs_px(font_t* f, glyphs_t* glyphs, const wchar_t* str, uint32_t len,
+                          font_size_t pixel_size, font_raster_params_t* params);
 
 /**
  * @method font_create_glyphs
@@ -580,13 +685,27 @@ ret_t font_init_glyphs(font_t* f, glyphs_t* glyphs, const wchar_t* str, uint32_t
  * @param {font_t*} font font对象。
  * @param {const wchar_t*} str 字符串。
  * @param {uint32_t} len 字符串长度。
- * @param {font_size_t} font_size 字体大小。
+ * @param {font_size_t} font_size 字号（单位：磅）。
  * @param {font_raster_params_t*} params 属性。（如果该参数为 NULL，就使用 font_t 对象的 params 属性）
  *
  * @return {glyphs_t*} 成功返回字模列表对象，失败返回NULL。
  */
 glyphs_t* font_create_glyphs(font_t* f, const wchar_t* str, uint32_t len, font_size_t font_size,
                              font_raster_params_t* params);
+
+/**
+ * @method font_create_glyphs_px
+ * 创建字模列表对象（字号以设备像素给定），其余同 font_create_glyphs。
+ * @param {font_t*} font font对象。
+ * @param {const wchar_t*} str 字符串。
+ * @param {uint32_t} len 字符串长度。
+ * @param {font_size_t} pixel_size 字号（单位：设备像素）。
+ * @param {font_raster_params_t*} params 属性。（如果该参数为 NULL，就使用 font_t 对象的 params 属性）
+ *
+ * @return {glyphs_t*} 成功返回字模列表对象，失败返回NULL。
+ */
+glyphs_t* font_create_glyphs_px(font_t* f, const wchar_t* str, uint32_t len,
+                                font_size_t pixel_size, font_raster_params_t* params);
 
 /**
  * @method font_set_raster_params

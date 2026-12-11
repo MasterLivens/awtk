@@ -196,7 +196,7 @@ static ret_t font_ft_init_glyphs(font_t* f, glyphs_t* glyphs, const wchar_t* str
   uint32_t code_unit_count = 0;
   uint32_t glyph_index = 0;
   font_ft_t* font = (font_ft_t*)f;
-  font_vmetrics_t vmetrics = font_get_vmetrics(f, font_size);
+  font_vmetrics_t vmetrics = font_get_vmetrics_px(f, font_size);
   bidi_init(&b, FALSE, TRUE, params->bidi_type);
   if (bidi_log2vis(&b, str, len) == RET_OK) {
     ret = glyphs_init(glyphs, b.vis_str, b.vis_str_size, len, TRUE, font_size, &vmetrics);

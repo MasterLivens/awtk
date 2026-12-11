@@ -71,7 +71,7 @@ enum {
 static font_size_t vgcanvas_cairo_text_to_font_size(float_t size) {
   int32_t font_size = tk_roundi(size);
   if (font_size <= 0) {
-    font_size = TK_DEFAULT_FONT_SIZE;
+    font_size = (int32_t)font_point_to_pixel(TK_DEFAULT_FONT_SIZE);
   }
   return (font_size_t)font_size;
 }
@@ -99,14 +99,14 @@ static ret_t vgcanvas_cairo_text_get_glyph(vgcanvas_cairo_t* canvas, wchar_t chr
   font_t* font = canvas->awtk_font;
 
   if (font != NULL) {
-    ret = font_get_glyph(font, chr, canvas->awtk_font_size, glyph);
+    ret = font_get_glyph_px(font, chr, canvas->awtk_font_size, glyph);
     if (ret == RET_OK && glyph->data != NULL) {
       return RET_OK;
     }
   }
 
   if (canvas->awtk_fallback_font != NULL && canvas->awtk_fallback_font != font) {
-    ret = font_get_glyph(canvas->awtk_fallback_font, chr, canvas->awtk_font_size, glyph);
+    ret = font_get_glyph_px(canvas->awtk_fallback_font, chr, canvas->awtk_font_size, glyph);
     if (ret == RET_OK && glyph->data != NULL) {
       return RET_OK;
     }
@@ -831,7 +831,7 @@ static ret_t vgcanvas_cairo_get_text_metrics(vgcanvas_t* vgcanvas, float_t* asce
   metric_font = canvas->awtk_font != NULL ? canvas->awtk_font : canvas->awtk_fallback_font;
   return_value_if_fail(metric_font != NULL, RET_FAIL);
 
-  metrics = font_get_vmetrics(metric_font, canvas->awtk_font_size);
+  metrics = font_get_vmetrics_px(metric_font, canvas->awtk_font_size);
   if (ascent != NULL) {
     *ascent = (float_t)metrics.ascent;
   }

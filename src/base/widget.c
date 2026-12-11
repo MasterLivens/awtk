@@ -4171,12 +4171,12 @@ ret_t widget_prepare_text_style_ex(widget_t* widget, canvas_t* c, color_t defaul
   style_t* style = widget->astyle;
   color_t tc = style_get_color(style, STYLE_ID_TEXT_COLOR, default_trans);
   const char* font_name = style_get_str(style, STYLE_ID_FONT_NAME, default_font);
-  uint16_t font_size = style_get_int(style, STYLE_ID_FONT_SIZE, default_font_size);
+  float_t font_size = style_get_float(style, STYLE_ID_FONT_SIZE, (float_t)default_font_size);
   align_h_t align_h = (align_h_t)style_get_int(style, STYLE_ID_TEXT_ALIGN_H, default_align_h);
   align_v_t align_v = (align_v_t)style_get_int(style, STYLE_ID_TEXT_ALIGN_V, default_align_v);
 
   canvas_set_text_color(c, tc);
-  canvas_set_font(c, font_name, font_size);
+  canvas_set_fontf(c, font_name, font_size);
   canvas_set_text_align(c, align_h, align_v);
 
   return RET_OK;
@@ -5107,6 +5107,15 @@ ret_t widget_set_style_color(widget_t* widget, const char* state_and_name, uint3
   return widget_set_style(widget, state_and_name, &v);
 }
 
+ret_t widget_set_font_sizef(widget_t* widget, float_t point) {
+  value_t v;
+  return_value_if_fail(widget != NULL, RET_BAD_PARAMS);
+
+  /* 字号单位是磅（可带小数）；取整到像素在 canvas_set_fontf / font_pointf_to_pixel 里做 */
+  value_set_float(&v, point);
+  return widget_set_style(widget, STYLE_ID_FONT_SIZE, &v);
+}
+
 ret_t widget_set_style_str(widget_t* widget, const char* state_and_name, const char* value) {
   value_t v;
   return_value_if_fail(widget != NULL && state_and_name != NULL && value != NULL, RET_BAD_PARAMS);
@@ -5564,7 +5573,7 @@ ret_t widget_draw_text_in_rect_with_glyphs(widget_t* widget, canvas_t* c, glyphs
 
   if (ellipses && text_w > r->w) {
     /* 超宽：留出省略号宽度后截断 */
-    if (font_init_glyphs(c->font, &ellipse_glyphs, L"...", 3, c->font_size, NULL) == RET_OK) {
+    if (font_init_glyphs_px(c->font, &ellipse_glyphs, L"...", 3, c->font_size, NULL) == RET_OK) {
       ellipses_w =
           (int32_t)glyphs_measure(&ellipse_glyphs, 0, glyphs_get_length(&ellipse_glyphs));
     }
@@ -5658,7 +5667,7 @@ glyphs_t* widget_create_glyphs(widget_t* widget, canvas_t* c, const wchar_t* str
     params.bidi_type = bidi_type_from_name(bidi_type);
     font_set_raster_params(c->font, &params);
 
-    return font_create_glyphs(c->font, str, size, c->font_size, NULL);
+    return font_create_glyphs_px(c->font, str, size, c->font_size, NULL);
   }
   return NULL;
 }
@@ -5676,7 +5685,7 @@ ret_t widget_init_glyphs(widget_t* widget, canvas_t* c, glyphs_t* glyphs, const 
   params.bidi_type = bidi_type_from_name(bidi_type);
   font_set_raster_params(c->font, &params);
 
-  return font_init_glyphs(c->font, glyphs, str, size, c->font_size, NULL);
+  return font_init_glyphs_px(c->font, glyphs, str, size, c->font_size, NULL);
 }
 
 bool_t widget_is_parent_of(const widget_t* widget, const widget_t* child) {

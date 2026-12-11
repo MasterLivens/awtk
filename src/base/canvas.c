@@ -279,39 +279,48 @@ ret_t canvas_set_global_alpha(canvas_t* c, uint8_t alpha) {
 }
 
 static float_t canvas_standard_font_size_to_local_size(canvas_t* c, const char* font_name,
-                                                       font_size_t px) {
+                                                       font_size_t point) {
   font_t* font = NULL;
   font_vmetrics_t vmetrics;
   float_t local_size = 0.0f;
   float_t font_height = 0.0f;
   font_manager_t* fm = c->font_manager;
-  return_value_if_fail(c != NULL && fm != NULL && font_name != NULL && px > 0, 0.0f);
+  return_value_if_fail(c != NULL && fm != NULL && font_name != NULL && point > 0, 0.0f);
 
-  font = font_manager_get_font(c->font_manager, font_name, px);
+  font = font_manager_get_font(c->font_manager, font_name, point);
   return_value_if_fail(font != NULL, 0.0f);
 
-  vmetrics = font_get_vmetrics(font, px);
+  /* 这里只取比例（字身高 / units_per_em），分子分母同单位，所以磅进磅出 */
+  vmetrics = font_get_vmetrics(font, point);
   font_height = (float_t)(vmetrics.font_ascender - vmetrics.font_descender);
-  local_size = ((float_t)(px * font_height) / (float_t)vmetrics.units_per_em);
+  local_size = ((float_t)(point * font_height) / (float_t)vmetrics.units_per_em);
 
   return local_size;
 }
 
 ret_t canvas_set_font(canvas_t* c, const char* name, font_size_t size) {
+  return canvas_set_fontf(c, name, (float_t)size);
+}
+
+ret_t canvas_set_fontf(canvas_t* c, const char* name, float_t size) {
   float_t local_size = 0.0f;
+  uint32_t pixel = 0;
   return_value_if_fail(c != NULL && c->lcd != NULL, RET_BAD_PARAMS);
 
   name = system_info_fix_font_name(name);
 
   if (font_manager_get_standard_font_size(c->font_manager) == TRUE) {
-    local_size = canvas_standard_font_size_to_local_size(c, name, size);
+    local_size = canvas_standard_font_size_to_local_size(c, name, (font_size_t)size);
     size = system_info()->font_scale * local_size;
   } else {
     size = system_info()->font_scale * size;
   }
 
-  if (c->font_size != size || c->lcd->font_size != size) {
-    c->font_size = size;
+  /* 字号（磅）→ 设备像素：全库就这一处换算。再往下的 c->font_size / lcd / 字模加载器全是像素。 */
+  pixel = font_pointf_to_pixel(size);
+
+  if (c->font_size != pixel || c->lcd->font_size != pixel) {
+    c->font_size = (font_size_t)pixel;
     c->last_text_length = 0;
   }
   if (!tk_str_eq(name, c->font_name)) {
@@ -326,7 +335,7 @@ ret_t canvas_set_font(canvas_t* c, const char* name, font_size_t size) {
         vgcanvas_set_canvas(vg, c);
       }
       lcd_set_font_name(c->lcd, c->font_name);
-      lcd_set_font_size(c->lcd, size);
+      lcd_set_font_size(c->lcd, c->font_size);
     }
     c->font = font_manager_get_font(c->font_manager, c->font_name, c->font_size);
   }
@@ -360,7 +369,7 @@ static float_t canvas_measure_text_default(canvas_t* c, const wchar_t* str, uint
   ret_t ret = RET_OK;
   return_value_if_fail(c != NULL && str != NULL && c->font != NULL, 0);
 
-  ret = font_init_glyphs(c->font, &glyphs, str, nr, c->font_size, NULL);
+  ret = font_init_glyphs_px(c->font, &glyphs, str, nr, c->font_size, NULL);
   return_value_if_fail(ret == RET_OK, 0);
   w = glyphs_measure(&glyphs, 0, glyphs_get_length(&glyphs));
   glyphs_deinit(&glyphs);
@@ -757,8 +766,8 @@ static ret_t canvas_draw_glyph(canvas_t* c, glyph_t* g, xy_t x, xy_t y) {
 static ret_t canvas_draw_char_impl(canvas_t* c, wchar_t chr, xy_t x, xy_t y) {
   glyph_t g;
   font_size_t font_size = c->font_size;
-  font_vmetrics_t vmetrics = font_get_vmetrics(c->font, c->font_size);
-  return_value_if_fail(font_get_glyph(c->font, chr, font_size, &g) == RET_OK, RET_BAD_PARAMS);
+  font_vmetrics_t vmetrics = font_get_vmetrics_px(c->font, c->font_size);
+  return_value_if_fail(font_get_glyph_px(c->font, chr, font_size, &g) == RET_OK, RET_BAD_PARAMS);
 
   x += g.x;
   y += vmetrics.ascent + g.y;
@@ -839,7 +848,7 @@ ret_t canvas_draw_text(canvas_t* c, const wchar_t* str, uint32_t nr, xy_t x, xy_
   glyphs_t glyphs;
   return_value_if_fail(c != NULL && str != NULL, RET_BAD_PARAMS);
 
-  ret = font_init_glyphs(c->font, &glyphs, str, nr, c->font_size, NULL);
+  ret = font_init_glyphs_px(c->font, &glyphs, str, nr, c->font_size, NULL);
   return_value_if_fail(ret == RET_OK, RET_FAIL);
 
   ret = canvas_draw_text_by_glyphs(c, &glyphs, 0, glyphs_get_length(&glyphs), x, y);
@@ -2011,7 +2020,7 @@ static ret_t canvas_draw_fps(canvas_t* c) {
 float_t canvas_get_font_height(canvas_t* c) {
   font_vmetrics_t vmetrics;
   return_value_if_fail(c != NULL && c->font_size > 0, 0);
-  vmetrics = font_get_vmetrics(c->font, c->font_size);
+  vmetrics = font_get_vmetrics_px(c->font, c->font_size);
 
   return vmetrics.ascent - vmetrics.descent;
 }
@@ -2060,7 +2069,7 @@ ret_t canvas_draw_text_in_rect(canvas_t* c, const wchar_t* str, uint32_t nr, con
   glyphs_t glyphs;
   return_value_if_fail(c != NULL && str != NULL && nr > 0 && r_in != NULL, RET_BAD_PARAMS);
 
-  ret = font_init_glyphs(c->font, &glyphs, str, nr, c->font_size, NULL);
+  ret = font_init_glyphs_px(c->font, &glyphs, str, nr, c->font_size, NULL);
   return_value_if_fail(ret == RET_OK, RET_FAIL);
 
   ret = canvas_draw_text_in_rect_by_glyphs(c, &glyphs, 0, glyphs_get_length(&glyphs), r_in);
@@ -2080,7 +2089,7 @@ static ret_t canvas_draw_text_in_rect_ellipses(canvas_t* c, glyphs_t* glyphs, ui
   glyphs_t ellipse_glyphs = {0};
   return_value_if_fail(nr <= glyphs_get_length(glyphs), RET_BAD_PARAMS);
 
-  if (font_init_glyphs(c->font, &ellipse_glyphs, STR_ELLIPSES, ARRAY_SIZE(STR_ELLIPSES) - 1,
+  if (font_init_glyphs_px(c->font, &ellipse_glyphs, STR_ELLIPSES, ARRAY_SIZE(STR_ELLIPSES) - 1,
                        c->font_size, NULL) == RET_OK) {
     ellipses_w = glyphs_measure(&ellipse_glyphs, 0, glyphs_get_length(&ellipse_glyphs));
   }
@@ -2134,7 +2143,7 @@ ret_t canvas_draw_text_bidi_in_rect(canvas_t* c, const wchar_t* str, uint32_t nr
   font_get_raster_params(c->font, &params);
   params.bidi_type = bidi_type_from_name(bidi_type);
 
-  ret = font_init_glyphs(c->font, &glyphs, str, nr, c->font_size, &params);
+  ret = font_init_glyphs_px(c->font, &glyphs, str, nr, c->font_size, &params);
 
   if (ret == RET_OK) {
     ret = canvas_draw_text_bidi_in_rect_by_glyphs(c, &glyphs, 0, glyphs_get_length(&glyphs),
@@ -2265,7 +2274,7 @@ ret_t canvas_get_text_metrics(canvas_t* c, float_t* ascent, float_t* descent, fl
   if (c->lcd != NULL && c->lcd->get_text_metrics != NULL) {
     return c->lcd->get_text_metrics(c->lcd, ascent, descent, line_hight);
   } else if (c->font != NULL) {
-    font_vmetrics_t vmetrics = font_get_vmetrics(c->font, c->font_size);
+    font_vmetrics_t vmetrics = font_get_vmetrics_px(c->font, c->font_size);
 
     *ascent = vmetrics.ascent;
     *descent = vmetrics.descent;

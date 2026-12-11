@@ -70,6 +70,20 @@ int32_t style_get_int(style_t* s, const char* name, int32_t defval) {
   return s->vt->get_int(s, name, defval);
 }
 
+float_t style_get_float(style_t* s, const char* name, float_t defval) {
+  if (NULL == s) {
+    return defval;
+  }
+  return_value_if_fail(s->vt != NULL, defval);
+
+  /* 没实现 get_float 的（比如二进制样式）退化成取整，不影响只用整数的地方 */
+  if (s->vt->get_float != NULL) {
+    return s->vt->get_float(s, name, defval);
+  }
+
+  return (float_t)style_get_int(s, name, (int32_t)defval);
+}
+
 bool_t style_is_valid(style_t* s) {
   if (s != NULL && s->vt != NULL && s->vt->is_valid != NULL) {
     return s->vt->is_valid(s);
@@ -243,7 +257,12 @@ ret_t style_normalize_value(const char* name, const char* value, value_t* out) {
     value_dup_str(v, value);
   } else {
     if (tk_isdigit(*value)) {
-      value_set_uint32(v, tk_atoi(value));
+      if (strchr(value, '.') != NULL) {
+        /* 带小数点的存成浮点：字号是磅，13.5 这种不能在这里被截成 13 */
+        value_set_float(v, (float_t)tk_atof(value));
+      } else {
+        value_set_uint32(v, tk_atoi(value));
+      }
     } else if (strlen(value) > 1 && *value == '-' && tk_isdigit(*(value + 1))) {
       value_set_int(v, tk_atoi(value));
     } else {

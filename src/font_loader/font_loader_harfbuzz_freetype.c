@@ -258,7 +258,7 @@ static ret_t font_hb_ft_init_glyphs(font_t* f, glyphs_t* glyphs, const wchar_t* 
   uint32_t glyph_count = 0;
   hb_info_t* hb_info = NULL;
   font_ft_t* font = (font_ft_t*)f;
-  font_vmetrics_t vmetrics = font_get_vmetrics(f, font_size);
+  font_vmetrics_t vmetrics = font_get_vmetrics_px(f, font_size);
   float_t scale =
       ((float_t)font_size / (font->ft_font.face->ascender - font->ft_font.face->descender));
 

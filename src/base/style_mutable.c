@@ -44,6 +44,10 @@ static ret_t style_item_set_value(style_item_t* item, const value_t* value) {
     return style_normalize_value(name, value_str(value), v);
   } else if (value->type == VALUE_TYPE_GRADIENT) {
     return value_deep_copy(v, value);
+  } else if (value->type == VALUE_TYPE_FLOAT || value->type == VALUE_TYPE_FLOAT32 ||
+             value->type == VALUE_TYPE_DOUBLE) {
+    /* 字号这种（磅）要带小数，在这儿截成整数就一路带偏了（取整轮到磅→像素那一步做） */
+    return value_deep_copy(v, value);
   } else {
     value_set_int(v, value_int(value));
     return RET_OK;
@@ -193,6 +197,20 @@ static ret_t widget_state_style_get_value(widget_state_style_t* witer, const cha
   }
 
   return style_item_get(witer->items, name, v);
+}
+
+static float_t style_mutable_get_float(style_t* s, const char* name, float_t defval) {
+  value_t v;
+  style_mutable_t* style = STYLE_MUTABLE(s);
+  return_value_if_fail(style != NULL, 0);
+
+  if (style_mutable_get_value(s, style_get_style_state(s), name, &v) == RET_OK) {
+    return value_float(&v);
+  } else if (style->default_style == NULL) {
+    return defval;
+  } else {
+    return style_get_float(style->default_style, name, defval);
+  }
 }
 
 static int32_t style_mutable_get_int(style_t* s, const char* name, int32_t defval) {
@@ -497,6 +515,7 @@ static const style_vtable_t style_mutable_vt = {
     .update_state = style_mutable_update_state,
     .get_uint = style_mutable_get_uint,
     .get_int = style_mutable_get_int,
+    .get_float = style_mutable_get_float,
     .get_str = style_mutable_get_str,
     .get_color = style_mutable_get_color,
     .get_gradient = style_mutable_get_gradient,

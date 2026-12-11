@@ -318,6 +318,7 @@ EXPORTS
     canvas_clear_rect
     canvas_stroke_rect
     canvas_set_font
+    canvas_set_fontf
     canvas_reset_font
     canvas_set_text_align
     canvas_measure_text
@@ -451,10 +452,20 @@ EXPORTS
     glyphs_measure
     glyphs_get_height
     font_get_vmetrics
+    font_get_vmetrics_px
     font_match
+    font_match_px
     font_get_glyph
+    font_get_glyph_px
     font_init_glyphs
+    font_init_glyphs_px
     font_create_glyphs
+    font_create_glyphs_px
+    font_set_dpi
+    font_get_dpi
+    font_point_to_pixel
+    font_pointf_to_pixel
+    font_pixel_to_point
     font_set_raster_params
     font_get_raster_params
     font_shrink_cache
@@ -683,6 +694,7 @@ EXPORTS
     style_notify_widget_state_changed
     style_is_valid
     style_get_int
+    style_get_float
     style_get_uint
     style_get_color
     style_get_gradient
@@ -1171,6 +1183,7 @@ EXPORTS
     widget_set_children_layout
     widget_set_self_layout_params
     widget_set_style_int
+    widget_set_font_sizef
     widget_set_style_str
     widget_set_style_color
     widget_take_snapshot

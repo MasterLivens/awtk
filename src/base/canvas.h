@@ -64,7 +64,7 @@ struct _canvas_t {
   /**
    * @property {font_size_t} font_size
    * @annotation ["readable", "scriptable"]
-   * 当前字体大小。
+   * 当前字号（单位：设备像素。设进去的磅字号在 canvas_set_font 里已经换算过了）。
    */
   font_size_t font_size;
 
@@ -489,11 +489,23 @@ ret_t canvas_stroke_rect(canvas_t* c, xy_t x, xy_t y, wh_t w, wh_t h);
  * @annotation ["scriptable"]
  * @param {canvas_t*} c canvas对象。
  * @param {const char*} name 字体名称。
- * @param {font_size_t} size 字体大小。
+ * @param {font_size_t} size 字号（单位：磅，换算见 font_set_dpi）。
  *
  * @return {ret_t} 返回RET_OK表示成功，否则表示失败。
  */
 ret_t canvas_set_font(canvas_t* c, const char* name, font_size_t size);
+
+/**
+ * @method canvas_set_fontf
+ * 设置字体（字号带小数，比如 13.5 磅；取整在磅→像素那一步才做）。
+ *
+ * @param {canvas_t*} c canvas对象。
+ * @param {const char*} name 字体名称。
+ * @param {float_t} size 字号（单位：磅）。
+ *
+ * @return {ret_t} 返回RET_OK表示成功，否则表示失败。
+ */
+ret_t canvas_set_fontf(canvas_t* c, const char* name, float_t size);
 
 /**
  * @method canvas_reset_font

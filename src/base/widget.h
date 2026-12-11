@@ -3142,6 +3142,19 @@ ret_t widget_set_self_layout_params(widget_t* widget, const char* x, const char*
 ret_t widget_set_style_int(widget_t* widget, const char* state_and_name, int32_t value);
 
 /**
+ * @method widget_set_font_sizef
+ * 设控件的字号，单位是磅（point），可带小数。
+ * 备注：等价于 widget_set_style(w, "font_size", 浮点值)，但取整推后到“磅→像素”那一步，
+ * 所以 13.5 磅这种不会先被截成 13。只改 normal 状态；悬停/按下这些状态要各自设。
+ *
+ * @param {widget_t*} widget 控件对象。
+ * @param {float_t} point 字号（磅）。
+ *
+ * @return {ret_t} 返回RET_OK表示成功，否则表示失败。
+ */
+ret_t widget_set_font_sizef(widget_t* widget, float_t point);
+
+/**
  * @method widget_set_style_str
  * 设置字符串类型的style。
  *

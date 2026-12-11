@@ -130,7 +130,7 @@ static ret_t rich_text_on_paint_text(widget_t* widget, canvas_t* c) {
         canvas_set_font(c, font->name, font->size);
         canvas_set_text_color(c, font->color);
         canvas_set_text_align(c, ALIGN_H_LEFT, font->align_v);
-        vmetrics = font_get_vmetrics(c->font, c->font_size);
+        vmetrics = font_get_vmetrics_px(c->font, c->font_size);
 
         if (glyphs != NULL) {
           for (i = 0; i < iter->size; i++) {

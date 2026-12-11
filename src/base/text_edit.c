@@ -350,7 +350,7 @@ static glyphs_t* text_edit_create_glyphs(text_edit_t* text_edit, const wchar_t* 
       params.bidi_type = bidi_type_from_name(bidi_type);
       font_set_raster_params(font, &params);
 
-      glyphs = font_create_glyphs(font, str, size, font_size, NULL);
+      glyphs = font_create_glyphs_px(font, str, size, font_size, NULL);
     }
   }
 

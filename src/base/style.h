@@ -327,6 +327,7 @@ typedef struct _style_t style_t;
 
 typedef bool_t (*style_is_valid_t)(style_t* s);
 typedef int32_t (*style_get_int_t)(style_t* s, const char* name, int32_t defval);
+typedef float_t (*style_get_float_t)(style_t* s, const char* name, float_t defval);
 typedef uint32_t (*style_get_uint_t)(style_t* s, const char* name, uint32_t defval);
 typedef color_t (*style_get_color_t)(style_t* s, const char* name, color_t defval);
 typedef gradient_t* (*style_get_gradient_t)(style_t* s, const char* name, gradient_t* gradient);
@@ -349,6 +350,8 @@ typedef struct _style_vtable_t {
   bool_t is_mutable;
   style_is_valid_t is_valid;
   style_get_int_t get_int;
+  /* 可空：没实现的样式实现（如二进制样式）由 style_get_float 退化成取整 */
+  style_get_float_t get_float;
   style_get_uint_t get_uint;
   style_get_str_t get_str;
   style_get_color_t get_color;
@@ -417,6 +420,18 @@ bool_t style_is_valid(style_t* s);
  * @return {int32_t} 返回整数格式的值。
  */
 int32_t style_get_int(style_t* s, const char* name, int32_t defval);
+
+/**
+ * @method style_get_float
+ * 获取指定name的浮点格式的值（没存浮点时从整数值转过来）。
+ * 备注：字号（font_size）是磅，带小数的值要用这个取，用 style_get_int 会先被取整。
+ * @param {style_t*} s style对象。
+ * @param {const char*} name 属性名。
+ * @param {float_t} defval 缺省值。
+ *
+ * @return {float_t} 返回浮点格式的值。
+ */
+float_t style_get_float(style_t* s, const char* name, float_t defval);
 
 /**
  * @method style_get_uint

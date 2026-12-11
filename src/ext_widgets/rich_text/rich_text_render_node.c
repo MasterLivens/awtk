@@ -256,7 +256,7 @@ rich_text_render_node_t* rich_text_render_node_layout(widget_t* widget, rich_tex
 
         canvas_set_font(c, iter->u.text.font.name, font_size);
         str_len = wcslen(str);
-        vmetrics = font_get_vmetrics(c->font, c->font_size);
+        vmetrics = font_get_vmetrics_px(c->font, c->font_size);
         height = vmetrics.ascent - vmetrics.descent;
 
         if (row_h < height) {
@@ -271,7 +271,7 @@ rich_text_render_node_t* rich_text_render_node_layout(widget_t* widget, rich_tex
         params.bold = iter->u.text.font.bold;
         params.italic = iter->u.text.font.italic;
         params.underline = iter->u.text.font.underline;
-        glyphs = font_create_glyphs(c->font, str, str_len, c->font_size, &params);
+        glyphs = font_create_glyphs_px(c->font, str, str_len, c->font_size, &params);
         break_if_fail(glyphs != NULL);
         str_len = glyphs_get_str_length(glyphs);
 
