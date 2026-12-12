@@ -168,6 +168,10 @@ static inline uint32_t awtk_backend_abi_fingerprint(void) {
   h = h * 131u + (uint32_t)sizeof(struct _lcd_t);
   h = h * 131u + (uint32_t)sizeof(struct _native_window_t);
   h = h * 131u + (uint32_t)sizeof(canvas_t);
+  /* 后端和核心之间真正递的就是这些东西，少算一个就可能“指纹过了但布局不同”。 */
+  h = h * 131u + (uint32_t)sizeof(vgcanvas_t);
+  h = h * 131u + (uint32_t)sizeof(vgcanvas_vtable_t);
+  h = h * 131u + (uint32_t)sizeof(bitmap_t);
   h = h * 131u + (uint32_t)sizeof(glyph_t);
   h = h * 131u + (uint32_t)sizeof(glyphs_t);
   h = h * 131u + (uint32_t)sizeof(font_t);
@@ -190,14 +194,20 @@ static inline uint32_t awtk_backend_abi_fingerprint(void) {
 #if defined(WITH_LCD_CLEAR_ALPHA)
   h = h * 131u + 32u;
 #endif
+#if defined(AWTK_SDL3)
+  h = h * 131u + 64u;
+#endif
   return h;
 }
 
-/** @brief 后端 dll 导出入口用（GCC/MinGW 和 MSVC 都能用）。 */
+/** @brief 后端 dll 导出入口用（GCC/MinGW 和 MSVC 都能用）。
+ *         非 Windows 上没有 dllexport，用可见性属性（配合 -fvisibility=hidden）。 */
 #if defined(_MSC_VER)
 #define AWTK_BACKEND_ENTRY_DECLSPEC __declspec(dllexport)
-#else
+#elif defined(WIN32)
 #define AWTK_BACKEND_ENTRY_DECLSPEC __attribute__((dllexport))
+#else
+#define AWTK_BACKEND_ENTRY_DECLSPEC __attribute__((visibility("default")))
 #endif /*_MSC_VER*/
 
 END_C_DECLS

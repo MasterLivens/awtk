@@ -719,6 +719,9 @@ static native_window_t* native_window_create_internal(const char* title, uint32_
     if (be->setup_window((void*)sdl->window, (void**)&(sdl->context), (void**)&(sdl->render)) !=
         RET_OK) {
       log_error("awtk: 渲染后端 %s 建绘图上下文失败\n", be->name == NULL ? "?" : be->name);
+      /* 上下文没建起来还往下走 = 拿 NULL 的 lcd/vgcanvas 去画，必崩。收干净退出。 */
+      tk_object_unref(obj);
+      return NULL;
     }
   }
 #elif defined(WITH_NANOVG_SOFT)
@@ -756,8 +759,11 @@ static native_window_t* native_window_create_internal(const char* title, uint32_
 #endif /*WITH_NANOVG_SOFT*/
 
   if (sdl->window == NULL) {
-    log_debug("Window could not be created! SDL_Error: %s\n", SDL_GetError());
-    assert(!"Window could not be created");
+    /* 只有 assert 的话，Release（NDEBUG）下就带着 NULL 窗口继续跑，
+       后面 create_lcd / 画第一帧必崩。 */
+    log_error("awtk: 建窗口失败：%s\n", SDL_GetError());
+    tk_object_unref(obj);
+    return NULL;
   }
 
   win->handle = sdl->window;
@@ -780,6 +786,11 @@ static native_window_t* native_window_create_internal(const char* title, uint32_
 
 #ifdef AWTK_WITH_BACKEND_PLUGINS
   lcd = be->create_lcd(win, (void*)sdl->render);
+  if (lcd == NULL) {
+    log_error("awtk: 渲染后端 %s 建 LCD 失败\n", be->name == NULL ? "?" : be->name);
+    tk_object_unref(obj);
+    return NULL;
+  }
 #elif defined(WITH_LCD_MONO)
   lcd = lcd_sdl2_mono_init(sdl->render);
 #else

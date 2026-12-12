@@ -29,14 +29,16 @@
 #define GL_PROBE_RENDERER 0x1F01
 #define GL_PROBE_VERSION 0x1F02
 
-typedef int (*fn_choosePixelFormat_t)(void* dc, void* pfd);
-typedef bool_t (*fn_setPixelFormat_t)(void* dc, int fmt, void* pfd);
-typedef const char* (*fn_glGetString_t)(uint32_t name);
-typedef void* (*fn_wglCreateContext_t)(void* dc);
-typedef bool_t (*fn_wglMakeCurrent_t)(void* dc, void* rc);
-typedef bool_t (*fn_wglDeleteContext_t)(void* rc);
-
 #ifdef WIN32
+/* 这六个是 Win32 API 的函数指针：少了 WINAPI(__stdcall) 在 32 位下调用约定不对，
+   参数压栈方和被调方不一致，栈直接错位（64 位只有一种调用约定所以看不出来）。 */
+typedef int(WINAPI* fn_choosePixelFormat_t)(void* dc, void* pfd);
+typedef bool_t(WINAPI* fn_setPixelFormat_t)(void* dc, int fmt, void* pfd);
+typedef const char*(WINAPI* fn_glGetString_t)(uint32_t name);
+typedef void*(WINAPI* fn_wglCreateContext_t)(void* dc);
+typedef bool_t(WINAPI* fn_wglMakeCurrent_t)(void* dc, void* rc);
+typedef bool_t(WINAPI* fn_wglDeleteContext_t)(void* rc);
+
 /* tkc 没有对外用的 utf8 -> utf16 口子，自己写一个够用的。 */
 static bool_t be_u8_to_w(const char* s, wchar_t* w, int32_t cap) {
   int32_t n = 0;
@@ -46,6 +48,31 @@ static bool_t be_u8_to_w(const char* s, wchar_t* w, int32_t cap) {
   w[0] = L'\0';
   n = MultiByteToWideChar(CP_UTF8, 0, s, -1, w, cap);
   return n > 0;
+}
+
+/* 宽字符 -> utf8：只为报错/日志用，不参与路径。 */
+static void be_w_to_u8(const wchar_t* w, char* s, int32_t cap) {
+  if (s == NULL || cap <= 0) {
+    return;
+  }
+  s[0] = '\0';
+  if (w == NULL) {
+    return;
+  }
+  WideCharToMultiByte(CP_UTF8, 0, w, -1, s, cap, NULL, NULL);
+  s[cap - 1] = '\0';
+}
+
+/* 只有绝对路径才能用 LOAD_WITH_ALTERED_SEARCH_PATH：像 sub\gl3.dll 这种带反斜杠
+   但是相对的路径，传那个标志会被当绝对路径处理。 */
+static bool_t be_is_abs_path(const wchar_t* p) {
+  if (p == NULL || p[0] == L'\0') {
+    return FALSE;
+  }
+  if (p[0] == L'\\' || p[0] == L'/') {
+    return TRUE;
+  }
+  return (p[1] == L':' && (p[2] == L'\\' || p[2] == L'/'));
 }
 #endif /*WIN32*/
 
@@ -104,8 +131,12 @@ static bool_t be_own_dir(wchar_t* out, int32_t cap) {
       mod == NULL) {
     return FALSE;
   }
-  if (GetModuleFileNameW(mod, buf, (DWORD)(sizeof(buf) / sizeof(buf[0]))) == 0) {
-    return FALSE;
+  {
+    DWORD len = GetModuleFileNameW(mod, buf, (DWORD)(sizeof(buf) / sizeof(buf[0])));
+    /* 0 = 失败；等于缓冲长 = 被截断（截断的目录拼出来的后端路径是错的）。 */
+    if (len == 0 || len >= (DWORD)(sizeof(buf) / sizeof(buf[0]))) {
+      return FALSE;
+    }
   }
   slash = wcsrchr(buf, L'\\');
   if (slash == NULL) {
@@ -119,8 +150,9 @@ static bool_t be_own_dir(wchar_t* out, int32_t cap) {
 
 static void* be_load_module(const wchar_t* path) {
   /* 绝对路径时让被加载 dll 的依赖先从它自己那个目录找（插件旁边放什么都行），
-     同目录的 awtk.dll 已经加载过了，拿到的是同一个模块（字体/堆只有一份）。 */
-  DWORD flag = (wcschr(path, L'\\') != NULL) ? LOAD_WITH_ALTERED_SEARCH_PATH : 0;
+     同目录的 awtk.dll 已经加载过了，拿到的是同一个模块（字体/堆只有一份）。
+     相对路径不能带 LOAD_WITH_ALTERED_SEARCH_PATH（那个标志要求绝对路径）。 */
+  DWORD flag = be_is_abs_path(path) ? LOAD_WITH_ALTERED_SEARCH_PATH : 0;
   return (void*)LoadLibraryExW(path, NULL, flag);
 }
 
@@ -131,21 +163,35 @@ static const void* be_get_symbol(void* mod, const char* name) {
 /* 不建 AWTK 窗口探一次 OpenGL：没有可用 OpenGL 时（没显卡驱动 / 远程桌面 / 虚拟机），
    GL 后端就不该被选中 —— 否则 AWTK 会在自己的渲染器里调一个 NULL 的 GL3 函数指针崩掉。 */
 bool_t awtk_backend_gl_probe(int32_t* major, int32_t* minor, char* out, int32_t cap) {
-  HMODULE gl = LoadLibraryA("opengl32.dll");
-  HMODULE gdi = LoadLibraryA("gdi32.dll");
+  HMODULE gl = NULL;
+  HMODULE gdi = NULL;
   WNDCLASSEXA wc;
   ATOM atom = 0;
   HWND hwnd = NULL;
   HDC dc = NULL;
   HGLRC rc = NULL;
   PIXELFORMATDESCRIPTOR pfd;
-  const char* ver = NULL;
-  const char* rend = NULL;
-  const char* vend = NULL;
+  /* glGetString 返回的串属于那个上下文：上下文一删、DLL 一卸载就成野指针，
+     必须在上下文还是 current 的时候就拷出来。 */
+  char ver[128];
+  char rend[128];
+  char vend[128];
+  int32_t vmaj = 0;
+  int32_t vmin = 0;
 
-  if (major != NULL) major[0] = 0;
-  if (minor != NULL) minor[0] = 0;
+  ver[0] = '\0';
+  rend[0] = '\0';
+  vend[0] = '\0';
+  if (major != NULL) *major = 0;
+  if (minor != NULL) *minor = 0;
   if (out != NULL && cap > 0) out[0] = '\0';
+
+  /* 先让系统去 System32 找 opengl32.dll，免得当前目录 / PATH 上的假 dll 被劫持。 */
+  gl = LoadLibraryExW(L"opengl32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  if (gl == NULL) {
+    gl = LoadLibraryW(L"opengl32.dll");
+  }
+  gdi = LoadLibraryW(L"gdi32.dll");
   if (gl == NULL || gdi == NULL) {
     if (gl != NULL) FreeLibrary(gl);
     if (gdi != NULL) FreeLibrary(gdi);
@@ -184,9 +230,19 @@ bool_t awtk_backend_gl_probe(int32_t* major, int32_t* minor, char* out, int32_t 
       if (fmt != 0 && p_set != NULL && p_set(dc, fmt, &pfd) && p_create != NULL) {
         rc = (HGLRC)p_create(dc);
         if (rc != NULL && p_current != NULL && p_current(dc, rc) && p_str != NULL) {
-          ver = p_str(GL_PROBE_VERSION);
-          rend = p_str(GL_PROBE_RENDERER);
-          vend = p_str(GL_PROBE_VENDOR);
+          const char* sver = p_str(GL_PROBE_VERSION);
+          const char* srend = p_str(GL_PROBE_RENDERER);
+          const char* svend = p_str(GL_PROBE_VENDOR);
+          if (sver != NULL) {
+            tk_strncpy_s(ver, sizeof(ver), sver, strlen(sver));
+            sscanf(ver, "%d.%d", &vmaj, &vmin);
+          }
+          if (srend != NULL) {
+            tk_strncpy_s(rend, sizeof(rend), srend, strlen(srend));
+          }
+          if (svend != NULL) {
+            tk_strncpy_s(vend, sizeof(vend), svend, strlen(svend));
+          }
         }
       }
       if (rc != NULL) {
@@ -201,15 +257,15 @@ bool_t awtk_backend_gl_probe(int32_t* major, int32_t* minor, char* out, int32_t 
   FreeLibrary(gl);
   FreeLibrary(gdi);
 
-  if (ver == NULL) {
+  if (ver[0] == '\0') {
     return FALSE;
   }
-  if (major != NULL && minor != NULL) {
-    sscanf(ver, "%d.%d", (int*)major, (int*)minor);
-  }
+  /* major / minor 各自独立：只传其中一个也要拿到版本号（原来要求两个都非空）。 */
+  if (major != NULL) *major = vmaj;
+  if (minor != NULL) *minor = vmin;
   if (out != NULL && cap > 0) {
-    snprintf(out, (size_t)cap, "%s / %s（版本串 %s）", rend == NULL ? "?" : rend,
-             vend == NULL ? "?" : vend, ver);
+    snprintf(out, (size_t)cap, "%s / %s（版本串 %s）", rend[0] == '\0' ? "?" : rend,
+             vend[0] == '\0' ? "?" : vend, ver);
   }
   return TRUE;
 }
@@ -223,26 +279,31 @@ bool_t awtk_backend_gl_probe(int32_t* major, int32_t* minor, char* out, int32_t 
 #endif /*WIN32*/
 
 #ifdef WIN32
-/* 试着加载一个后端：先拼插件目录，再退回让系统自己找。 */
-static const awtk_backend_t* be_try(const wchar_t* dir, const char* name_utf8) {
+/* 试着加载一个后端：先拼插件目录，再退回让系统自己找。
+   名字走宽字符串：AWTK_BACKEND / AWTK_BACKEND_DIR 里放中文路径才不会碎。 */
+static const awtk_backend_t* be_try(const wchar_t* dir, const wchar_t* name) {
   wchar_t wpath[MAX_PATH * 2 + 2];
-  wchar_t wname[AWTK_BE_NAME_MAX * 2 + 8];
-  char dll_utf8[AWTK_BE_NAME_MAX + 16];
-  char name_utf8_buf[AWTK_BE_NAME_MAX];
+  wchar_t wname[MAX_PATH * 2 + 2];
+  char dll_utf8[MAX_PATH * 4 + 32];
+  char name_utf8_buf[MAX_PATH * 4];
   void* mod = NULL;
   const awtk_backend_t* (*entry)(void) = NULL;
   const awtk_backend_t* be = NULL;
   bool_t is_path = FALSE;
-  const char* dot = NULL;
+  const wchar_t* dot = NULL;
 
-  if (name_utf8 == NULL || name_utf8[0] == '\0') {
+  wpath[0] = L'\0';
+  wname[0] = L'\0';
+  name_utf8_buf[0] = '\0';
+  dll_utf8[0] = '\0';
+  if (name == NULL || name[0] == L'\0') {
     return NULL;
   }
-  strncpy(name_utf8_buf, name_utf8, sizeof(name_utf8_buf) - 1);
-  name_utf8_buf[sizeof(name_utf8_buf) - 1] = '\0';
-  dot = strstr(name_utf8_buf, ".dll");
-  is_path = (strchr(name_utf8_buf, '/') != NULL) || (strchr(name_utf8_buf, '\\') != NULL) ||
-            (dot != NULL && dot[4] == '\0');
+  /* 只为报错/拼前缀用，utf8 再转回来是无损的。 */
+  be_w_to_u8(name, name_utf8_buf, (int32_t)sizeof(name_utf8_buf));
+  dot = wcsstr(name, L".dll");
+  is_path = (wcschr(name, L'/') != NULL) || (wcschr(name, L'\\') != NULL) ||
+            (dot != NULL && dot[4] == L'\0');
   if (is_path) {
     snprintf(dll_utf8, sizeof(dll_utf8), "%s", name_utf8_buf);
   } else {
@@ -252,17 +313,23 @@ static const awtk_backend_t* be_try(const wchar_t* dir, const char* name_utf8) {
     return NULL;
   }
 
-  if (dir != NULL && dir[0] != L'\0') {
-    wcsncpy(wpath, dir, (size_t)(sizeof(wpath) / sizeof(wpath[0]) - 1));
-    wpath[(sizeof(wpath) / sizeof(wpath[0])) - 1] = L'\0';
-    wcsncat(wpath, L"\\", 1);
-    wcsncat(wpath, wname, (sizeof(wpath) - wcslen(wpath) - 1));
-    mod = be_load_module(wpath);
-    if (mod == NULL) {
-      mod = be_load_module(wname);
+  if (dir != NULL && dir[0] != L'\0' && !be_is_abs_path(wname)) {
+    /* 原来是 wcsncpy + wcsncat，第二参传的是 sizeof(wpath)（字节数 = 元素数的两倍），
+       名字长一点就写到缓冲外。改成一次 _snwprintf 拼好，并检查有没有被截。 */
+    int32_t n = (int32_t)_snwprintf(wpath, ARRAY_SIZE(wpath), L"%ls\\%ls", dir, wname);
+    if (n > 0 && (size_t)n < ARRAY_SIZE(wpath)) {
+      mod = be_load_module(wpath);
     }
-  } else {
+  }
+  if (mod == NULL) {
     mod = be_load_module(wname);
+  }
+  if (mod == NULL) {
+    char tried[MAX_PATH * 4 + 64];
+    tried[0] = '\0';
+    be_w_to_u8(wpath[0] != L'\0' ? wpath : wname, tried, (int32_t)sizeof(tried));
+    be_set_error("加载渲染后端 dll 失败：%s（err=%u）", tried, (unsigned)GetLastError());
+    return NULL;
   }
   if (mod == NULL) {
     return NULL;
@@ -310,7 +377,7 @@ static const awtk_backend_t* be_try(const wchar_t* dir, const char* name_utf8) {
     return NULL;
   }
 
-  tk_strncpy(s_backend_name, name_utf8_buf, sizeof(s_backend_name));
+  tk_strncpy_s(s_backend_name, sizeof(s_backend_name), name_utf8_buf, strlen(name_utf8_buf));
   s_backend_module = mod;
   log_info("awtk: 渲染后端 = %s（模块 %s）\n", be->name == NULL ? name_utf8_buf : be->name,
            dll_utf8);
@@ -332,27 +399,49 @@ ret_t awtk_backend_load(const char* wanted) {
   {
     wchar_t dir[MAX_PATH * 2 + 2];
     wchar_t env[MAX_PATH * 2 + 2];
+    wchar_t wname[MAX_PATH * 2 + 2];
     const wchar_t* pdir = NULL;
+    const wchar_t* pname = NULL;
     int32_t i = 0;
 
     dir[0] = L'\0';
-    if (name == NULL) {
-      name = getenv("AWTK_BACKEND");
-    }
-    if (getenv("AWTK_BACKEND_DIR") != NULL &&
-        be_u8_to_w(getenv("AWTK_BACKEND_DIR"), env, (int32_t)(sizeof(env) / sizeof(env[0])))) {
-      pdir = env;
-    } else if (be_own_dir(dir, (int32_t)(sizeof(dir) / sizeof(dir[0])))) {
-      pdir = dir;
-    }
+    env[0] = L'\0';
+    wname[0] = L'\0';
 
     if (name != NULL && name[0] != '\0') {
-      s_backend = be_try(pdir, name);
+      be_u8_to_w(name, wname, (int32_t)ARRAY_SIZE(wname));
+    } else {
+      /* 环境变量直接拿宽字符串：getenv 在 GBK 代码页下中文路径会碎。 */
+      DWORD n = GetEnvironmentVariableW(L"AWTK_BACKEND", wname, (DWORD)ARRAY_SIZE(wname));
+      if (n == 0 || n >= (DWORD)ARRAY_SIZE(wname)) {
+        wname[0] = L'\0';
+      }
+    }
+    if (wname[0] != L'\0') {
+      pname = wname;
+    }
+
+    {
+      DWORD n = GetEnvironmentVariableW(L"AWTK_BACKEND_DIR", env, (DWORD)ARRAY_SIZE(env));
+      if (n != 0 && n < (DWORD)ARRAY_SIZE(env)) {
+        pdir = env;
+      } else if (be_own_dir(dir, (int32_t)ARRAY_SIZE(dir))) {
+        pdir = dir;
+      }
+    }
+
+    if (pname != NULL) {
+      s_backend = be_try(pdir, pname);
       return s_backend == NULL ? RET_NOT_FOUND : RET_OK;
     }
 
     for (i = 0; i < (int32_t)ARRAY_SIZE(s_be_defaults); i++) {
-      s_backend = be_try(pdir, s_be_defaults[i]);
+      wchar_t wdef[64];
+      wdef[0] = L'\0';
+      if (!be_u8_to_w(s_be_defaults[i], wdef, (int32_t)ARRAY_SIZE(wdef))) {
+        continue;
+      }
+      s_backend = be_try(pdir, wdef);
       if (s_backend != NULL) {
         return RET_OK;
       }

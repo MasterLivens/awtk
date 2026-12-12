@@ -120,11 +120,13 @@ function(awtk_apply_common_compile_definitions _target)
     set(_lcd "SDL_FB")
   endif()
   if(AWTK_BACKEND_PLUGINS)
-    target_compile_definitions(${_target} PRIVATE WITH_BITMAP_BGRA ${_awtk_font_def})
+    # WITH_FB_BGRA8888：lcd_sdl2.c 没这个宏就退回 16 位 RGB565 纹理（色带、
+    # 彩色 emoji 发黑）。后端插件模式下软件渲染也要 32 位 BGRA。
+    target_compile_definitions(${_target} PRIVATE WITH_BITMAP_BGRA WITH_FB_BGRA8888 ${_awtk_font_def})
   elseif(_lcd STREQUAL "SDL_GPU")
     target_compile_definitions(${_target} PRIVATE WITH_GPU WITH_VGCANVAS_LCD ${_awtk_font_def})
   else()
     # 32 位 BGRA 帧缓存（SDL2 那边用 ARGB8888 纹理）；要 16 位才需要 WITH_FB_BGR565
-    target_compile_definitions(${_target} PRIVATE ${_awtk_font_def} WITH_BITMAP_BGRA WITH_NANOVG_SOFT)
+    target_compile_definitions(${_target} PRIVATE ${_awtk_font_def} WITH_BITMAP_BGRA WITH_FB_BGRA8888 WITH_NANOVG_SOFT)
   endif()
 endfunction()

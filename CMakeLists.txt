@@ -22,6 +22,14 @@ endif()
 
 include(awtk_platform)
 
+# stdc++ 是 MinGW / Linux 上的库名；MSVC（C++ 运行库由 CRT 自动带）和 macOS（libc++）
+# 没有这个名字，写死 stdc++ 在那两个平台上链接失败。
+if(AWTK_WINDOWS_MINGW OR (UNIX AND NOT APPLE))
+  set(AWTK_STDCPP_LIB stdc++)
+else()
+  set(AWTK_STDCPP_LIB "")
+endif()
+
 if(AWTK_OS_LINUX OR AWTK_OS_DARWIN)
   find_package(PkgConfig QUIET)
 endif()
@@ -198,6 +206,12 @@ endif()
 # 核心里一个渲染器都不放：GL 在 awtk_be_gl3.dll，软件渲染在 awtk_be_soft.dll，
 # 启动时 src/base/awtk_backend.c 挑一个。这样产品只有一个 exe + 一份 awtk.dll。
 if(AWTK_BACKEND_PLUGINS)
+  if(NOT AWTK_BUILD_SHARED)
+    message(FATAL_ERROR "AWTK_BACKEND_PLUGINS=ON 必须跟 AWTK_BUILD_SHARED=ON 一起用：
+      后端 dll 要链核心的导入库（tkc / 堆 / 字体缓存只能有一份），
+      核心编成静态库的话每个后端 dll 里各带一份 tkc，必炸。")
+  endif()
+  set(_awtk_backend_targets "")
   foreach(_be IN LISTS AWTK_BACKEND_LIST)
     set(_be_srcs "")
     set(_be_libs "")
@@ -224,9 +238,11 @@ if(AWTK_BACKEND_PLUGINS)
     awtk_apply_platform_compile_options(awtk_be_${_be})
     awtk_apply_common_compile_definitions(awtk_be_${_be})
     # 链核心：tkc/base/字体/canvas 全用核心那一份（不然两边各一套堆和字体缓存）
+    # stdc++ 只有 MinGW / Linux 有这个名字的库（MSVC、macOS 传它会链接失败）。
     target_link_libraries(awtk_be_${_be} PRIVATE
-      awtk ${_be_libs} "$<LINK_ONLY:${AWTK_SDL_LINK_TARGET}>" stdc++)
+      awtk ${_be_libs} "$<LINK_ONLY:${AWTK_SDL_LINK_TARGET}>" ${AWTK_STDCPP_LIB})
     awtk_apply_platform_link_options(awtk_be_${_be} PRIVATE)
+    list(APPEND _awtk_backend_targets awtk_be_${_be})
   endforeach()
 endif()
 
@@ -240,6 +256,9 @@ elseif(AWTK_OS_LINUX)
 endif()
 
 set(_awtk_export_install_targets awtk)
+if(AWTK_BACKEND_PLUGINS)
+  list(APPEND _awtk_export_install_targets ${_awtk_backend_targets})
+endif()
 if(AWTK_SDL_VERSION STREQUAL "2")
   if(TARGET SDL2)
     list(APPEND _awtk_export_install_targets SDL2)

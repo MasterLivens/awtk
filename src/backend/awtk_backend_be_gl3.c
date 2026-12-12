@@ -33,10 +33,10 @@ static bool_t be_gl3_probe(void) {
   }
   log_info("awtk: 这台机器的 OpenGL = %d.%d（%s）\n", major, minor, info);
   {
-    /* nanovg_plus 要 GL3。AWTK_GL_MIN=x.y 能改这个门槛（想在好机器上试
-       "GL 不够所以换 CPU 渲染"这条分支时就设 AWTK_GL_MIN=9.9）。 */
+    /* nanovg_plus 要 GL3。be_gl3_pre_window 请求的是 3.2 Core，这里就得同一门槛：
+       否则 3.0/3.1 的机器探过了，建上下文却建不出来。AWTK_GL_MIN=x.y 能改这个门槛。 */
     int32_t need_maj = 3;
-    int32_t need_min = 0;
+    int32_t need_min = 2;
     const char* s = getenv("AWTK_GL_MIN");
     if (s != NULL && s[0] != '\0') sscanf(s, "%d.%d", &need_maj, &need_min);
     if (major < need_maj || (major == need_maj && minor < need_min)) {
@@ -87,13 +87,17 @@ static ret_t be_gl3_setup_window(void* window, void** out_gl_context, void** out
     return RET_FAIL;
   }
   SDL_GL_MakeCurrent(win, (SDL_GLContext)(*out_gl_context));
+  /* VSync：没这句 GPU 后端会空转刷帧（风扇狂转、撕帧）。 */
+  SDL_GL_SetSwapInterval(1);
 
   return RET_OK;
 }
 
 static ret_t be_gl3_make_current(void* window, void* gl_context) {
   SDL_Window* win = (SDL_Window*)window;
-  static bool_t inited = FALSE;
+  /* 不能拿全局 static bool_t 判“第一帧”：窗口重建（新上下文）或多窗口时，
+     那个标志还是 TRUE，首帧不清屏 -> 旧内容/黑屏残影。按上下文判。 */
+  static void* last_ctx = NULL;
   int fw = 0;
   int fh = 0;
 
@@ -106,8 +110,8 @@ static ret_t be_gl3_make_current(void* window, void* gl_context) {
 #endif /*AWTK_SDL3*/
   glViewport(0, 0, fw, fh);
 
-  if (!inited) {
-    inited = TRUE;
+  if (last_ctx != gl_context) {
+    last_ctx = gl_context;
     glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
   } else {
