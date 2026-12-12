@@ -90,14 +90,33 @@ static ret_t be_gl3_setup_window(void* window, void** out_gl_context, void** out
   /* VSync：没这句 GPU 后端会空转刷帧（风扇狂转、撕帧）。 */
   SDL_GL_SetSwapInterval(1);
 
+  /* 首帧清屏放在这里（每个上下文一次），不要放到 make_current 里去“猜第一帧”：
+     放那儿要么得用全局标志（窗口重建后还是 TRUE -> 旧内容残影），
+     要么按上下文比（多窗口交替渲染时每切一次上下文都白白清一次白）。
+     上下文刚建起来、此时它就是当前上下文，清一次最干净。 */
+  {
+    int fw = 0;
+    int fh = 0;
+    /* 得先加载 GL 函数：glad 的函数指针是本 dll 自己一份（后端静态链了 awtk_glad），
+       而 opengl_init() 在 vgcanvas 初始化里才跑（= create_lcd 之后，晚于这里）。
+       不加载就 glViewport/glClear 就是调 NULL（实打实崩过：异常 0xC0000005，目标地址 0）。
+       重复加载没关系，vgcanvas 那边稍后会再跑一遍 opengl_init()。 */
+    opengl_loadGL();
+#ifdef AWTK_SDL3
+    SDL_GetWindowSizeInPixels(win, &fw, &fh);
+#else
+    SDL_GL_GetDrawableSize(win, &fw, &fh);
+#endif /*AWTK_SDL3*/
+    glViewport(0, 0, fw, fh);
+    glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+  }
+
   return RET_OK;
 }
 
 static ret_t be_gl3_make_current(void* window, void* gl_context) {
   SDL_Window* win = (SDL_Window*)window;
-  /* 不能拿全局 static bool_t 判“第一帧”：窗口重建（新上下文）或多窗口时，
-     那个标志还是 TRUE，首帧不清屏 -> 旧内容/黑屏残影。按上下文判。 */
-  static void* last_ctx = NULL;
   int fw = 0;
   int fh = 0;
 
@@ -110,13 +129,8 @@ static ret_t be_gl3_make_current(void* window, void* gl_context) {
 #endif /*AWTK_SDL3*/
   glViewport(0, 0, fw, fh);
 
-  if (last_ctx != gl_context) {
-    last_ctx = gl_context;
-    glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-  } else {
-    glClear(GL_STENCIL_BUFFER_BIT);
-  }
+  /* 每帧只清 stencil（颜色由 LCD/贴图整屏盖上去）；首帧的清屏在 setup_window 里做过了。 */
+  glClear(GL_STENCIL_BUFFER_BIT);
 
   return RET_OK;
 }
