@@ -297,7 +297,9 @@ system_info_t* system_info_create(app_type_t app_type, const char* app_name, con
 }
 
 ret_t system_info_set_font_scale(system_info_t* info, float_t font_scale) {
-  return_value_if_fail(info != NULL && font_scale >= 0.5f && font_scale <= 2, RET_BAD_PARAMS);
+  /* 上限原来只有 2：Windows 200% 系统缩放叠上 200% 用户倍数就要 4.0，会被判成 BAD_PARAMS。
+   * 放到 6.0（96dpi 基准下最大约 576 像素字号，字模缓存那边另有上限兜着）。 */
+  return_value_if_fail(info != NULL && font_scale >= 0.5f && font_scale <= 6.0f, RET_BAD_PARAMS);
 
   info->font_scale = font_scale;
 

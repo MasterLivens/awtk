@@ -147,6 +147,9 @@ typedef struct _text_edit_impl_t {
   bool_t tips_is_mlines;
   bool_t is_first_time_layout;
   int32_t font_size;
+  /* 缓存行高/字模时连 font_scale 一起记下：Ctrl+=/- 只改 system_info()->font_scale，
+   * 样式里的 font_size 没变，不记这个就不会重排（mledit 行高、光标位置会错位）。 */
+  float_t font_scale;
   const char* font_name;
   void* on_state_changed_ctx;
   text_edit_on_state_changed_t on_state_changed;
@@ -2668,7 +2671,8 @@ static bool_t text_edit_is_font_changed(text_edit_t* text_edit) {
   uint16_t font_size = style_get_int(style, STYLE_ID_FONT_SIZE, TK_DEFAULT_FONT_SIZE);
   const char* font_name = system_info_fix_font_name(style_get_str(style, STYLE_ID_FONT_NAME, NULL));
 
-  return !tk_str_eq(font_name, impl->font_name) || font_size != impl->font_size;
+  return !tk_str_eq(font_name, impl->font_name) || font_size != impl->font_size ||
+         impl->font_scale != system_info()->font_scale;
 }
 
 static bool_t text_edit_update_font_info(text_edit_t* text_edit) {
@@ -2680,6 +2684,7 @@ static bool_t text_edit_update_font_info(text_edit_t* text_edit) {
   if (text_edit_is_font_changed(text_edit)) {
     impl->font_name = font_name;
     impl->font_size = font_size;
+    impl->font_scale = system_info()->font_scale;
     impl->prefix_dirty = TRUE;
     return TRUE;
   }

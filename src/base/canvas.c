@@ -292,6 +292,11 @@ static float_t canvas_standard_font_size_to_local_size(canvas_t* c, const char* 
 
   vmetrics = font_get_vmetrics(font, px);
   font_height = (float_t)(vmetrics.font_ascender - vmetrics.font_descender);
+  /* 点阵字体（bitmap loader）没有 units_per_em / vmetrics，除了零就是 NaN，
+   * 得直接把原字号透回去。 */
+  if (vmetrics.units_per_em == 0 || font_height <= 0.0f) {
+    return (float_t)px;
+  }
   local_size = ((float_t)(px * font_height) / (float_t)vmetrics.units_per_em);
 
   return local_size;
@@ -299,16 +304,30 @@ static float_t canvas_standard_font_size_to_local_size(canvas_t* c, const char* 
 
 ret_t canvas_set_font(canvas_t* c, const char* name, font_size_t size) {
   float_t local_size = 0.0f;
+  float_t base_size = 0.0f;
+  int32_t scaled = 0;
   return_value_if_fail(c != NULL && c->lcd != NULL, RET_BAD_PARAMS);
 
   name = system_info_fix_font_name(name);
 
+  base_size = (float_t)size;
   if (font_manager_get_standard_font_size(c->font_manager) == TRUE) {
     local_size = canvas_standard_font_size_to_local_size(c, name, size);
-    size = system_info()->font_scale * local_size;
-  } else {
-    size = system_info()->font_scale * size;
+    if (local_size > 0.0f) {
+      base_size = local_size;
+    }
   }
+
+  /* 以前是 float 直接拍进 font_size_t（截断）：14 * 1.2 = 16.8 会变成 16，
+   * 而 font_scale 再大一点（本库已放宽到 6.0）就会溢出 font_size_t。四舍五入 + 钳位。 */
+  scaled = tk_roundi(system_info()->font_scale * base_size);
+  if (scaled < 1) {
+    scaled = 1;
+  }
+  if (scaled > 0xFFFF) {
+    scaled = 0xFFFF;
+  }
+  size = (font_size_t)scaled;
 
   if (c->font_size != size || c->lcd->font_size != size) {
     c->font_size = size;
