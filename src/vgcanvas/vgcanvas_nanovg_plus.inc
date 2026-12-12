@@ -583,6 +583,9 @@ static int vgcanvas_nanovg_plus_rgba_glyph_texture(nvgp_context_t* vg, const uin
   int image = -1;
   uint64_t key = vgcanvas_nanovg_plus_rgba_hash(data, w, h);
   rgba_glyph_texture_t* slot = NULL;
+  /* key==0 当“这个格位空着”用，所以归一化必须在查表之前：
+     放在后面存盘时才改的话，哈希真的是 0 的字模永远查不中，每帧重建一张贴图。 */
+  if (key == 0) key = 1;
   for (i = 0; i < RGBA_GLYPH_TEXTURE_MAX; i++) {
     rgba_glyph_texture_t* it = s_rgba_glyph_textures + i;
     if (it->key == 0) continue;
@@ -599,25 +602,45 @@ static int vgcanvas_nanovg_plus_rgba_glyph_texture(nvgp_context_t* vg, const uin
   slot = s_rgba_glyph_textures + s_rgba_glyph_texture_next;
   if (slot->key != 0 && slot->vg == vg) nvgp_delete_image(vg, slot->image);
   slot->vg = vg;
-  slot->key = key == 0 ? 1 : key;
+  slot->key = key;
   slot->image = image;
   s_rgba_glyph_texture_next = (s_rgba_glyph_texture_next + 1) % RGBA_GLYPH_TEXTURE_MAX;
   return slot->image;
 }
 
+/* 这个 vg 被销毁时清掉它那些贴图句柄：不然下一个 nvgp 上下文复用了同样的地址，
+   查表命中（it->vg == vg）就会用已经失效的 image 句柄画。 */
+static void vgcanvas_nanovg_plus_rgba_glyph_cache_clear(nvgp_context_t* vg) {
+  int i = 0;
+  if (vg == NULL) return;
+  for (i = 0; i < RGBA_GLYPH_TEXTURE_MAX; i++) {
+    rgba_glyph_texture_t* it = s_rgba_glyph_textures + i;
+    if (it->key == 0) continue;
+    if (it->vg == vg) {
+      if (it->image >= 0) nvgp_delete_image(vg, it->image);
+      it->key = 0;
+      it->image = -1;
+    }
+  }
+}
+
 static void vgcanvas_nanovg_plus_paint_rgba_glyph(nvgp_context_t* vg, float_t x, float_t y, int w,
-                                                  int h, const uint8_t* data) {
+                                                  int h, const uint8_t* data, uint8_t alpha) {
   int image = vgcanvas_nanovg_plus_rgba_glyph_texture(vg, data, w, h);
   nvgp_paint_t paint;
   if (image < 0) return;
+  /* 下面改了填充画笔，不 save/restore 会把当前文字的颜色弄掉（emoji 背地的
+     文字跟着变图色）。alpha 用全局透明度，不是写死 0xFF。 */
+  nvgp_save(vg);
   /* nvgp_image_pattern 的 cx,cy 是贴图框的**原点**，不是中心
      （shader：pt = (fpos - (cx,cy)) / extent）。按“中心”传的话 UV 会落在
      [-0.5,0.5]，图就变成半包裹的拉条了。 */
-  paint = nvgp_image_pattern(vg, x, y, (float)w, (float)h, 0, image, 0xFF);
+  paint = nvgp_image_pattern(vg, x, y, (float)w, (float)h, 0, image, alpha);
   nvgp_begin_path(vg);
   nvgp_rect(vg, x, y, (float)w, (float)h);
   nvgp_set_fill_paint(vg, paint);
   nvgp_fill(vg);
+  nvgp_restore(vg);
   nvgp_begin_path(vg);
 }
 
@@ -655,8 +678,10 @@ static ret_t vgcanvas_nanovg_plus_fill_text_by_glyphs(vgcanvas_t* vgcanvas, glyp
       xy_t xx = x * ratio + g->x;
       xy_t yy = y * ratio + g->y + baseline;
       if (g->format == GLYPH_FMT_RGBA && g->data != NULL && g->w > 0 && g->h > 0) {
+        int32_t ai = (int32_t)(vgcanvas->global_alpha * 255.0f);
+        uint8_t ga = (uint8_t)(ai < 0 ? 0 : (ai > 255 ? 255 : ai));
         vgcanvas_nanovg_plus_paint_rgba_glyph(vg, (float)xx, (float)yy, (int)g->w, (int)g->h,
-                                              g->data);
+                                              g->data, ga);
       } else {
         nvgp_glyph(vg, g->glyph_index, font_size, (float)xx, (float)yy, (float)g->w, (float)g->h,
                    g->data);

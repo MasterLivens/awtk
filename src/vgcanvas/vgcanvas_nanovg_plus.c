@@ -290,6 +290,10 @@ static ret_t vgcanvas_nanovg_plus_destroy(vgcanvas_t* vgcanvas) {
 
   vgcanvas_asset_manager_remove_vg(vgcanvas_asset_manager(), vgcanvas);
 
+  /* 彩色字模的贴图缓存里有这个 vg 的 image 句柄，nvgp_destroy 之后就无效了；
+     不清的话，下一个上下文只要地址一样就会命中脏句柄。 */
+  vgcanvas_nanovg_plus_rgba_glyph_cache_clear(vg);
+
   vgcanvas_nanovg_plus_deinit(vgcanvas);
 
   nvgp_destroy(vg);

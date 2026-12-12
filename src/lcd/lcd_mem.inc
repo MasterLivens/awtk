@@ -484,12 +484,17 @@ static ret_t lcd_mem_draw_glyph_rgba(lcd_t* lcd, glyph_t* glyph, const rect_t* s
   wh_t j = 0;
   wh_t d_offset = (wh_t)sizeof(pixel_t);
   pixel_t* dst_p = NULL;
-  uint32_t glyph_pitch = (uint32_t)glyph->w * 4;
+  uint32_t glyph_pitch = 0;
   uint8_t global_alpha = lcd->global_alpha;
   uint32_t line_length = lcd_get_physical_line_length((lcd_mem_t*)lcd);
   uint8_t* fbuff = (uint8_t*)lcd_mem_get_offline_fb((lcd_mem_t*)lcd);
-  const uint8_t* src_p = glyph->data + glyph_pitch * src->y + src->x * 4;
+  const uint8_t* src_p = NULL;
   wh_t dst_offset = line_length;
+
+  /* 字模数据可以是 NULL（加载失败 / 只有度量），直接拿 glyph->data 算偏移就是野指针。 */
+  return_value_if_fail(glyph != NULL && glyph->data != NULL && src != NULL, RET_BAD_PARAMS);
+  glyph_pitch = (uint32_t)glyph->w * 4;
+  src_p = (const uint8_t*)glyph->data + glyph_pitch * src->y + src->x * 4;
 
 #ifdef WITH_FAST_LCD_PORTRAIT
   if (system_info()->flags & SYSTEM_INFO_FLAG_FAST_LCD_PORTRAIT) {
@@ -525,10 +530,15 @@ static ret_t lcd_mem_draw_glyph_rgba(lcd_t* lcd, glyph_t* glyph, const rect_t* s
       uint8_t a = s[3];
       if (a != 0) {
         color_t c;
+        /* 预乘 -> 直通。字体里的预乘数据不一定严格 s <= a，s*255/a 可以 >255，
+           直接拍成 uint8_t 就回绕成黑点，所以要钳到 255。 */
+        uint32_t r = ((uint32_t)s[0] * 255u + (a >> 1)) / a;
+        uint32_t g = ((uint32_t)s[1] * 255u + (a >> 1)) / a;
+        uint32_t b = ((uint32_t)s[2] * 255u + (a >> 1)) / a;
         c.rgba.a = (uint8_t)(((uint32_t)a * global_alpha) >> 8);
-        c.rgba.r = (uint8_t)(((uint32_t)s[0] * 255 + (a >> 1)) / a);
-        c.rgba.g = (uint8_t)(((uint32_t)s[1] * 255 + (a >> 1)) / a);
-        c.rgba.b = (uint8_t)(((uint32_t)s[2] * 255 + (a >> 1)) / a);
+        c.rgba.r = (uint8_t)(r > 255u ? 255u : r);
+        c.rgba.g = (uint8_t)(g > 255u ? 255u : g);
+        c.rgba.b = (uint8_t)(b > 255u ? 255u : b);
         if (c.rgba.a >= TK_OPACITY_ALPHA) {
           /* color_to_pixel 展开成 {r,g,b} 这种初始化列表，只能用在声明的初始化里 */
           pixel_t px = color_to_pixel(c);
