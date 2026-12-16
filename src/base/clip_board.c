@@ -61,6 +61,18 @@ ret_t clip_board_destroy(clip_board_t* cl) {
   return RET_OK;
 }
 
+ret_t clip_board_get_files(clip_board_t* cl, darray_t* files) {
+  return_value_if_fail(cl != NULL && files != NULL, RET_BAD_PARAMS);
+  if (cl->vt->get_files == NULL) return RET_NOT_FOUND;
+  return cl->vt->get_files(cl, files);
+}
+
+bitmap_t* clip_board_get_image(clip_board_t* cl) {
+  return_value_if_fail(cl != NULL, NULL);
+  if (cl->vt->get_image == NULL) return NULL;
+  return cl->vt->get_image(cl);
+}
+
 ret_t clip_board_set_text(const char* text) {
   return_value_if_fail(text != NULL && s_clip_board != NULL, RET_BAD_PARAMS);
 

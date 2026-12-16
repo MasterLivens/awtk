@@ -110,6 +110,8 @@
 #include "tkc/idle_info.h"
 #include "tkc/compressor.h"
 #include "tkc/platform.h"
+#include "tkc/log_file.h"
+#include "tkc/process.h"
 #include "tkc/timer_manager.h"
 #include "tkc/utf8.h"
 #include "tkc/fs.h"

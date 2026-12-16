@@ -23,6 +23,8 @@
 #define TK_CLIP_BOARD_H
 
 #include "base/types_def.h"
+#include "base/bitmap.h"
+#include "tkc/darray.h"
 
 BEGIN_C_DECLS
 
@@ -55,12 +57,16 @@ typedef ret_t (*clip_board_get_data_t)(clip_board_t* cl, clip_board_data_type_t*
 typedef ret_t (*clip_board_set_data_t)(clip_board_t* cl, clip_board_data_type_t type,
                                        const void* data, uint32_t size);
 typedef ret_t (*clip_board_destroy_t)(clip_board_t* cl);
+typedef ret_t (*clip_board_get_files_t)(clip_board_t* cl, darray_t* files);
+typedef bitmap_t* (*clip_board_get_image_t)(clip_board_t* cl);
 
 typedef struct _clip_board_vtable_t {
   clip_board_clear_t clear;
   clip_board_get_data_t get_data;
   clip_board_set_data_t set_data;
   clip_board_destroy_t destroy;
+  clip_board_get_files_t get_files;
+  clip_board_get_image_t get_image;
 } clip_board_vtable_t;
 
 /**
@@ -153,6 +159,25 @@ ret_t clip_board_set_text(const char* text);
  * @return {const char*} 返回文本数据。
  */
 const char* clip_board_get_text(void);
+
+/**
+ * @method clip_board_get_files
+ * 从剪贴板获取复制的文件路径列表（例如文件管理器里复制）。
+ * @param {clip_board_t*} cl 剪切板对象。
+ * @param {darray_t*} files 返回路径列表（每项为 tk_strdup 的 UTF-8 路径，调用者释放）。
+ *
+ * @return {ret_t} 返回RET_OK表示成功，RET_NOT_FOUND表示没有文件。
+ */
+ret_t clip_board_get_files(clip_board_t* cl, darray_t* files);
+
+/**
+ * @method clip_board_get_image
+ * 从剪贴板获取图片（截图或复制的图片）。
+ * @param {clip_board_t*} cl 剪切板对象。
+ *
+ * @return {bitmap_t*} 返回位图（调用者用 bitmap_destroy 释放），没有图片返回NULL。
+ */
+bitmap_t* clip_board_get_image(clip_board_t* cl);
 
 END_C_DECLS
 
