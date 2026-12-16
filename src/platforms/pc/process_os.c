@@ -362,6 +362,156 @@ ret_t tk_process_start_shell(tk_process_t* process, const char* cwd, const char*
   return ret;
 }
 
+/* >0 读到数据，0 结束，-1 错误，-2 超时 */
+static int32_t process_read_timeout(tk_process_t* process, void* buf, int32_t size,
+                                    int32_t timeout_ms) {
+  DWORD wait_ms = timeout_ms < 0 ? INFINITE : (DWORD)timeout_ms;
+  DWORD got = 0;
+  if (process == NULL || process->h_out == NULL || buf == NULL || size <= 0) return 0;
+  if (WaitForSingleObject(process->h_out, wait_ms) == WAIT_TIMEOUT) return -2;
+  if (!ReadFile(process->h_out, buf, (DWORD)size, &got, NULL)) {
+    DWORD err = GetLastError();
+    if (err == ERROR_BROKEN_PIPE || err == ERROR_HANDLE_EOF || err == ERROR_OPERATION_ABORTED) {
+      return 0;
+    }
+    return -1;
+  }
+  return (int32_t)got;
+}
+
+int32_t tk_process_read(tk_process_t* process, void* buf, int32_t size) {
+  DWORD got = 0;
+  if (process == NULL || process->h_out == NULL || buf == NULL || size <= 0) return -1;
+  if (!ReadFile(process->h_out, buf, (DWORD)size, &got, NULL)) {
+    DWORD err = GetLastError();
+    if (err == ERROR_BROKEN_PIPE || err == ERROR_HANDLE_EOF || err == ERROR_OPERATION_ABORTED) {
+      return 0;
+    }
+    return -1;
+  }
+  return (int32_t)got;
+}
+
+bool_t tk_process_write(tk_process_t* process, const void* buf, int32_t size) {
+  bool_t ok = FALSE;
+  if (process == NULL || buf == NULL || size <= 0) return FALSE;
+  if (process->lock != NULL) tk_mutex_lock(process->lock);
+  if (process->h_in != NULL) {
+    const char* p = (const char*)buf;
+    int32_t off = 0;
+    ok = TRUE;
+    while (off < size) {
+      DWORD wr = 0;
+      if (!WriteFile(process->h_in, p + off, (DWORD)(size - off), &wr, NULL) || wr == 0) {
+        ok = FALSE;
+        break;
+      }
+      off += (int32_t)wr;
+    }
+  }
+  if (process->lock != NULL) tk_mutex_unlock(process->lock);
+  return ok;
+}
+
+void tk_process_close_stdin(tk_process_t* process) {
+  if (process == NULL) return;
+  if (process->lock != NULL) tk_mutex_lock(process->lock);
+  if (process->h_in != NULL) {
+    CloseHandle(process->h_in);
+    process->h_in = NULL;
+  }
+  if (process->lock != NULL) tk_mutex_unlock(process->lock);
+}
+
+static bool_t process_poll_exit(tk_process_t* process) {
+  DWORD code = 0;
+  if (process == NULL || !process->started) return TRUE;
+  if (process->exited) return TRUE;
+  if (process->h_proc != NULL && WaitForSingleObject(process->h_proc, 0) == WAIT_OBJECT_0) {
+    if (GetExitCodeProcess(process->h_proc, &code)) {
+      process->exit_code = (int32_t)code;
+      process->exit_known = TRUE;
+    }
+    process->exited = TRUE;
+  }
+  return process->exited;
+}
+
+bool_t tk_process_is_alive(tk_process_t* process) {
+  if (process == NULL || !process->started) return FALSE;
+  return process_poll_exit(process) ? FALSE : TRUE;
+}
+
+bool_t tk_process_get_exit_code(tk_process_t* process, int32_t* exit_code) {
+  if (process == NULL || exit_code == NULL || !process->started) return FALSE;
+  process_poll_exit(process);
+  if (!process->exited) return FALSE;
+  *exit_code = process->exit_code;
+  return TRUE;
+}
+
+bool_t tk_process_wait_exit(tk_process_t* process, int32_t timeout_ms) {
+  if (process == NULL || !process->started) return TRUE;
+  if (process_poll_exit(process)) return TRUE;
+  if (timeout_ms < 0) timeout_ms = 0;
+  if (process->h_proc != NULL &&
+      WaitForSingleObject(process->h_proc, (DWORD)timeout_ms) == WAIT_OBJECT_0) {
+    process_poll_exit(process);
+    return TRUE;
+  }
+  return FALSE;
+}
+
+void tk_process_terminate(tk_process_t* process) {
+  if (process == NULL || !process->started) return;
+  tk_process_close_stdin(process);
+  if (!process_poll_exit(process)) {
+    if (process->h_job != NULL) {
+      CloseHandle(process->h_job);
+      process->h_job = NULL;
+    }
+    if (process->h_proc != NULL) {
+      TerminateProcess(process->h_proc, 1);
+      WaitForSingleObject(process->h_proc, 1000);
+    }
+  }
+  if (process->h_job != NULL) {
+    CloseHandle(process->h_job);
+    process->h_job = NULL;
+  }
+  if (process->h_out != NULL) CancelIoEx(process->h_out, NULL);
+}
+
+void tk_process_destroy(tk_process_t* process) {
+  if (process == NULL) return;
+  if (process->started) {
+    tk_process_terminate(process);
+    process_poll_exit(process);
+  }
+  if (process->h_proc != NULL) {
+    CloseHandle(process->h_proc);
+    process->h_proc = NULL;
+  }
+  if (process->h_thread != NULL) {
+    CloseHandle(process->h_thread);
+    process->h_thread = NULL;
+  }
+  if (process->h_job != NULL) {
+    CloseHandle(process->h_job);
+    process->h_job = NULL;
+  }
+  if (process->h_out != NULL) {
+    CloseHandle(process->h_out);
+    process->h_out = NULL;
+  }
+  tk_process_close_stdin(process);
+  if (process->lock != NULL) {
+    tk_mutex_destroy(process->lock);
+    process->lock = NULL;
+  }
+  TKMEM_FREE(process);
+}
+
 #else /*_WIN32*/
 
 static ret_t process_start_posix(tk_process_t* process, const char* cwd, char* const* argv,

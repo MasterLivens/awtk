@@ -60,6 +60,9 @@
 #include <sys/time.h>
 #include <sys/resource.h>
 #include <sys/statvfs.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 #if defined(LINUX) || defined(__linux__)
 #include <link.h>
 #if defined(__has_include)
