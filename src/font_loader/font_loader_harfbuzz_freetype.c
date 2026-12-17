@@ -251,6 +251,30 @@ static ret_t font_hb_ft_get_glyph(font_t* f, wchar_t c, font_size_t font_size, g
   return font_hb_ft_get_glyph_impl(f, c, font_size, NULL, g, TRUE);
 }
 
+/* 从 font->cache 里拿到的 glyph_t 的 data 指针归缓存所有（由 FT_Glyph 句柄持有），
+   而 glyphs_deinit 会逐个 free glyphs->glyphs[i].data，所以命中缓存后必须拷贝一份位图。 */
+static ret_t font_hb_ft_clone_glyph(const glyph_t* src, glyph_t* dst) {
+  size_t size = 0;
+  uint32_t pitch = 0;
+  return_value_if_fail(src != NULL && dst != NULL, RET_BAD_PARAMS);
+  *dst = *src;
+  dst->data = NULL;
+  if (src->data != NULL && src->h > 0) {
+    pitch = src->pitch != 0 ? src->pitch : src->w;
+    size = (size_t)pitch * src->h;
+    if (size > 0) {
+      dst->data = TKMEM_ALLOC(size);
+      return_value_if_fail(dst->data != NULL, RET_OOM);
+      memcpy((void*)dst->data, src->data, size);
+    }
+  }
+  return RET_OK;
+}
+
+/* 整形路径的缓存键：用 glyph index（高 bit 标记），和非整形路径按码点的键区分开，
+   避免同一个字的两种键撞在一起。 */
+#define FONT_HB_FT_GID_KEY(gid) (0x80000000u | ((uint32_t)(gid) & 0x7fffffffu))
+
 static ret_t font_hb_ft_init_glyphs(font_t* f, glyphs_t* glyphs, const wchar_t* str,
                                     uint32_t len, font_size_t font_size,
                                     font_raster_params_t* params) {
@@ -299,12 +323,24 @@ static ret_t font_hb_ft_init_glyphs(font_t* f, glyphs_t* glyphs, const wchar_t* 
       for (i = 0; i < glyph_count; ++i) {
         uint32_t cluster = hb_info[i].cluster;
         wchar_t c = cluster < len ? str[cluster] : 0;
+        uint32_t key = FONT_HB_FT_GID_KEY(hb_info[i].glyphid);
+        glyph_t cached;
+        glyph_t* g = &glyphs->glyphs[i];
+        memset(&cached, 0, sizeof(cached));
         hb_str.cur_index = i;
         hb_str.cur_gid = hb_info[i].glyphid;
-        if (font_hb_ft_get_glyph_impl(f, c, font_size, &hb_str, &glyphs->glyphs[i], FALSE) !=
-            RET_OK) {
-          glyphs->glyphs[i].w = 0;
-          glyphs->glyphs[i].h = 0;
+        /* 先查字体自带的字形缓存：以前这里直接调 get_glyph_impl(..., FALSE)，每次都走
+           FreeType 重新光栅化+hinting（TT_RunIns），而 harfbuzz 这个构建下 label 每画一遍
+           就要初始化整段文字的字形，长文本/流式刷新时主线程就满在 FreeType 里了。 */
+        if (glyph_cache_lookup(font->cache, key, font_size, &cached) == RET_OK) {
+          if (font_hb_ft_clone_glyph(&cached, g) != RET_OK) {
+            g->w = 0;
+            g->h = 0;
+          }
+        } else if (font_hb_ft_get_glyph_impl(f, key, font_size, &hb_str, &cached, TRUE) != RET_OK ||
+                   font_hb_ft_clone_glyph(&cached, g) != RET_OK) {
+          g->w = 0;
+          g->h = 0;
         }
         // 同一个 glyph 在不同字符上的 offset/advance 可能不同，不能随位图一起缓存。
         font_hb_ft_apply_hb_info(&glyphs->glyphs[i], &hb_info[i], scale);
@@ -337,9 +373,19 @@ static ret_t font_hb_ft_init_glyphs(font_t* f, glyphs_t* glyphs, const wchar_t* 
         glyphs->v2l_maps[glyph_index] = (int32_t)logical_index;
 
         g = &glyphs->glyphs[glyph_index];
-        if (font_hb_ft_get_glyph_impl(f, c, font_size, NULL, g, FALSE) != RET_OK) {
-          g->w = 0;
-          g->h = 0;
+        {
+          glyph_t cached;
+          memset(&cached, 0, sizeof(cached));
+          if (glyph_cache_lookup(font->cache, c, font_size, &cached) == RET_OK) {
+            if (font_hb_ft_clone_glyph(&cached, g) != RET_OK) {
+              g->w = 0;
+              g->h = 0;
+            }
+          } else if (font_hb_ft_get_glyph_impl(f, c, font_size, NULL, &cached, TRUE) != RET_OK ||
+                     font_hb_ft_clone_glyph(&cached, g) != RET_OK) {
+            g->w = 0;
+            g->h = 0;
+          }
         }
         // chr只有16位，非BMP字符保存高代理，避免光标映射取到低代理。
         g->chr = (uint16_t)str[logical_index];
