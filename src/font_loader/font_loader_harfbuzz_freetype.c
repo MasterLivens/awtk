@@ -189,54 +189,71 @@ static ret_t font_hb_ft_get_glyph_impl(font_t* f, uint32_t c, font_size_t font_s
   }
 
   if (!ft_ret) {
+    FT_Error glyph_ret;
     glyf = sf->face->glyph;
-    FT_Get_Glyph(glyf, &glyph);
+    glyph_ret = FT_Get_Glyph(glyf, &glyph);
+    if (glyph_ret == FT_Err_Ok && glyph->format == FT_GLYPH_FORMAT_BITMAP) {
+      /* 位图要从 FT_Glyph 自己的 FT_BitmapGlyph 里取：FT_Get_Glyph 有时是所有权转移
+         （普通轮廓，地址和 slot 相同），有时是拷贝（纯点阵字体，没有 FT_GLYPH_OWN_BITMAP），
+         后者 slot 里的 buffer 下一次 FT_Load_Glyph 就会被覆盖，不能缓存它。 */
+      FT_BitmapGlyph bglyph = (FT_BitmapGlyph)glyph;
+      const FT_Bitmap* bmp = &bglyph->bitmap;
 
-    g->format = GLYPH_FMT_ALPHA;
-    g->h = glyf->bitmap.rows;
-    g->w = glyf->bitmap.width;
-    g->pitch = glyf->bitmap.pitch;
-    g->x = glyf->bitmap_left;
-    g->y = -glyf->bitmap_top;
-    g->data = glyf->bitmap.buffer;
-    g->advance = glyf->metrics.horiAdvance / 64;
+      g->format = GLYPH_FMT_ALPHA;
+      g->h = bmp->rows;
+      g->w = bmp->width;
+      g->pitch = bmp->pitch;
+      g->x = bglyph->left;
+      g->y = -bglyph->top;
+      g->data = bmp->buffer;
+      g->advance = glyf->metrics.horiAdvance / 64;
 
-    if (hb_str != NULL) {
-      g->glyph_index = hb_str->cur_gid;
-    } else {
-      g->glyph_index = FT_Get_Char_Index(sf->face, c);
-    }
-
-    if (g->data != NULL) {
-      if (glyf->bitmap.pixel_mode == FT_PIXEL_MODE_MONO) {
-        g->format = GLYPH_FMT_MONO;
+      if (hb_str != NULL) {
+        g->glyph_index = hb_str->cur_gid;
+      } else {
+        g->glyph_index = FT_Get_Char_Index(sf->face, c);
       }
 
-      if (add_glyph_cache) {
-        glyph_ft_t* g_ft = glyph_ft_create();
-        if (g_ft != NULL) {
-          g_ft->glyph = *g;
-          g_ft->handle = glyph;
-          if (glyph_cache_add(font->cache, c, font_size, (glyph_t*)(g_ft)) != RET_OK) {
-            TKMEM_FREE(g_ft);
-            g_ft = NULL;
+      if (g->data != NULL) {
+        if (bmp->pixel_mode == FT_PIXEL_MODE_MONO) {
+          g->format = GLYPH_FMT_MONO;
+        }
+
+        if (add_glyph_cache) {
+          glyph_ft_t* g_ft = glyph_ft_create();
+          if (g_ft != NULL) {
+            g_ft->glyph = *g;
+            g_ft->handle = glyph;
+            if (glyph_cache_add(font->cache, c, font_size, (glyph_t*)(g_ft)) != RET_OK) {
+              TKMEM_FREE(g_ft);
+              g_ft = NULL;
+            }
+          }
+
+          if (g_ft == NULL) {
+            FT_Done_Glyph(glyph);
+            log_warn("out of memory\n");
+            g->data = NULL;
+          }
+        } else {
+          ret_t copy_ret = font_hb_ft_copy_glyph_data(bmp, g);
+          FT_Done_Glyph(glyph);
+          if (copy_ret != RET_OK) {
+            g->data = NULL;
           }
         }
-
-        if (g_ft == NULL) {
-          FT_Done_Glyph(glyph);
-          log_warn("out of memory\n");
-          g->data = NULL;
-        }
       } else {
-        ret_t copy_ret = font_hb_ft_copy_glyph_data(&glyf->bitmap, g);
         FT_Done_Glyph(glyph);
-        if (copy_ret != RET_OK) {
-          g->data = NULL;
-        }
       }
     } else {
-      FT_Done_Glyph(glyph);
+      if (glyph_ret == FT_Err_Ok) FT_Done_Glyph(glyph);
+      /* 空格这类没有位图的字形 buffer == NULL，但 advance 仍然有效，不能丢 */
+      g->advance = glyf->metrics.horiAdvance / 64;
+      if (hb_str != NULL) {
+        g->glyph_index = hb_str->cur_gid;
+      } else {
+        g->glyph_index = FT_Get_Char_Index(sf->face, c);
+      }
     }
   }
 
@@ -337,10 +354,14 @@ static ret_t font_hb_ft_init_glyphs(font_t* f, glyphs_t* glyphs, const wchar_t* 
             g->w = 0;
             g->h = 0;
           }
-        } else if (font_hb_ft_get_glyph_impl(f, key, font_size, &hb_str, &cached, TRUE) != RET_OK ||
-                   font_hb_ft_clone_glyph(&cached, g) != RET_OK) {
-          g->w = 0;
-          g->h = 0;
+        } else {
+          /* 无位图字形（空格等）返回 RET_NOT_FOUND，但 cached.advance/x/y 已填好，
+             仍要拷过去（失败只清位图尺寸，别把 advance 清零）。 */
+          ret_t gr = font_hb_ft_get_glyph_impl(f, key, font_size, &hb_str, &cached, TRUE);
+          if (font_hb_ft_clone_glyph(&cached, g) != RET_OK || gr != RET_OK) {
+            g->w = 0;
+            g->h = 0;
+          }
         }
         // 同一个 glyph 在不同字符上的 offset/advance 可能不同，不能随位图一起缓存。
         font_hb_ft_apply_hb_info(&glyphs->glyphs[i], &hb_info[i], scale);
@@ -381,10 +402,13 @@ static ret_t font_hb_ft_init_glyphs(font_t* f, glyphs_t* glyphs, const wchar_t* 
               g->w = 0;
               g->h = 0;
             }
-          } else if (font_hb_ft_get_glyph_impl(f, c, font_size, NULL, &cached, TRUE) != RET_OK ||
-                     font_hb_ft_clone_glyph(&cached, g) != RET_OK) {
-            g->w = 0;
-            g->h = 0;
+          } else {
+            /* 同上：RET_NOT_FOUND（空格等无位图字形）时保留 cached.advance */
+            ret_t gr = font_hb_ft_get_glyph_impl(f, c, font_size, NULL, &cached, TRUE);
+            if (font_hb_ft_clone_glyph(&cached, g) != RET_OK || gr != RET_OK) {
+              g->w = 0;
+              g->h = 0;
+            }
           }
         }
         // chr只有16位，非BMP字符保存高代理，避免光标映射取到低代理。
