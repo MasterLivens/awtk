@@ -349,6 +349,43 @@ uint64_t platform_get_free_space(const char* path);
 bool_t platform_open_terminal(const char* cwd, char* const* argv, char* const* env);
 
 /**
+ * @enum platform_install_result_t
+ * @annotation ["enum"]
+ * 自动安装结果。
+ */
+typedef enum _platform_install_result_t {
+  PLATFORM_INSTALL_OK = 0,
+  PLATFORM_INSTALL_NO_WINGET,
+  PLATFORM_INSTALL_NO_BREW,
+  PLATFORM_INSTALL_UNSUPPORTED
+} platform_install_result_t;
+
+/**
+ * @method platform_nodejs_install_plan
+ * 生成安装 Node.js LTS 的安装计划（Windows 用 winget，macOS 用 Homebrew）。
+ * 找不到包管理器时会打开 https://nodejs.org/ 并返回相应的错误码。
+ * @param {char*} out_dir 目标目录缓冲区（可为 NULL）。
+ * @param {int32_t} cap out_dir 缓冲区大小。
+ * @param {bool_t*} out_drive_low 系统盘空间不足、自动换盘时返回 TRUE（可为 NULL）。
+ * @param {double*} out_free_gb 系统盘剩余空间 GB（可为 NULL）。
+ * @param {char**} out_tool 包管理器名称（如 winget/brew），调用方 TKMEM_FREE（可为 NULL 指针）。
+ * @param {char**} out_meta 命令参数摘要（供界面显示），调用方 TKMEM_FREE（可为 NULL 指针）。
+ * @param {char**} out_command 返回 shell 命令（调用方 TKMEM_FREE）；不可用时返回 NULL。
+ * @return {platform_install_result_t} 返回安装计划查询结果。
+ */
+platform_install_result_t platform_nodejs_install_plan(char* out_dir, int32_t cap,
+                                                       bool_t* out_drive_low, double* out_free_gb,
+                                                       char** out_tool, char** out_meta,
+                                                       char** out_command);
+
+/**
+ * @method platform_build_pi_install_command
+ * 生成 pi 官方安装脚本的命令（Windows 用 PowerShell，其它平台用 curl）。
+ * @return {char*} 返回 shell 命令（调用方 TKMEM_FREE）。
+ */
+char* platform_build_pi_install_command(void);
+
+/**
  * @method platform_get_font_dirs
  * 系统字体目录列表（调用者负责释放每个字符串和数组，用 TKMEM_FREE）。
  * @param {int32_t*} count 返回目录数量。

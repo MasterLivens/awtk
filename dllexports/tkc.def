@@ -1923,6 +1923,8 @@ EXPORTS
     platform_get_fixed_drives
     platform_get_free_space
     platform_open_terminal
+    platform_nodejs_install_plan
+    platform_build_pi_install_command
     platform_get_font_dirs
     platform_wchar_next_cp
     platform_get_system_lang

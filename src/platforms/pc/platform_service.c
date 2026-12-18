@@ -2688,3 +2688,120 @@ char* platform_get_system_info(void) {
 #endif
 }
 
+
+/* ---------------------------------------------------------------- 安装计划（Node.js / pi） */
+
+platform_install_result_t platform_nodejs_install_plan(char* out_dir, int32_t cap,
+                                                       bool_t* out_drive_low, double* out_free_gb,
+                                                       char** out_tool, char** out_meta,
+                                                       char** out_command) {
+  if (out_dir != NULL && cap > 0) out_dir[0] = '\0';
+  if (out_drive_low != NULL) *out_drive_low = FALSE;
+  if (out_free_gb != NULL) *out_free_gb = 0.0;
+  if (out_tool != NULL) *out_tool = NULL;
+  if (out_meta != NULL) *out_meta = NULL;
+  if (out_command != NULL) *out_command = NULL;
+
+#if defined(_WIN32)
+  {
+    const uint64_t kMinC = (uint64_t)4096 * 1024 * 1024;
+    const uint64_t kMinAlt = (uint64_t)512 * 1024 * 1024;
+    char* pf = platform_get_program_files_dir();
+    char* winget = platform_find_in_path("winget");
+    uint64_t c_free = platform_get_free_space("C:\\");
+    double c_gb = (double)c_free / (1024.0 * 1024.0 * 1024.0);
+    char dir[256] = "";
+    bool_t drive_low = FALSE;
+
+    if (out_free_gb != NULL) *out_free_gb = c_gb;
+    if (c_free < kMinC) {
+      char letters[32];
+      int32_t n = platform_get_fixed_drives(letters, sizeof(letters));
+      int32_t i;
+      char best = 0;
+      uint64_t best_free = 0;
+      for (i = 0; i < n; i++) {
+        char root[4];
+        uint64_t fb;
+        if (letters[i] >= 'A' && letters[i] <= 'C') continue;
+        root[0] = letters[i];
+        root[1] = ':';
+        root[2] = '\\';
+        root[3] = '\0';
+        fb = platform_get_free_space(root);
+        if (fb >= kMinAlt && fb > best_free) {
+          best_free = fb;
+          best = letters[i];
+        }
+      }
+      if (best != 0) {
+        tk_snprintf(dir, sizeof(dir), "%c:\\nodejs", best);
+        drive_low = TRUE;
+      }
+    }
+    if (dir[0] == '\0') {
+      if (pf != NULL) {
+        tk_snprintf(dir, sizeof(dir), "%s\\nodejs", pf);
+      } else {
+        tk_snprintf(dir, sizeof(dir), "C:\\Program Files\\nodejs");
+      }
+    }
+    if (out_dir != NULL && cap > 0) tk_snprintf(out_dir, cap, "%s", dir);
+    if (out_drive_low != NULL) *out_drive_low = drive_low;
+    TKMEM_FREE(pf);
+
+    if (winget == NULL) {
+      platform_open_url("https://nodejs.org/");
+      return PLATFORM_INSTALL_NO_WINGET;
+    }
+    if (out_tool != NULL) *out_tool = tk_strdup("winget");
+    if (out_meta != NULL) {
+      *out_meta = drive_low ? pstrdupf("install -e --id OpenJS.NodeJS.LTS --location \"%s\"", dir)
+                            : tk_strdup("install -e --id OpenJS.NodeJS.LTS");
+    }
+    if (out_command != NULL) {
+      *out_command =
+          drive_low
+              ? pstrdupf("\"%s\" install -e --id OpenJS.NodeJS.LTS --location \"%s\" "
+                         "--accept-source-agreements --accept-package-agreements",
+                         winget, dir)
+              : pstrdupf("\"%s\" install -e --id OpenJS.NodeJS.LTS --accept-source-agreements "
+                         "--accept-package-agreements",
+                         winget);
+    }
+    TKMEM_FREE(winget);
+    return PLATFORM_INSTALL_OK;
+  }
+#elif defined(__APPLE__)
+  {
+    char* brew = platform_find_in_path("brew");
+    if (brew == NULL) {
+      platform_open_url("https://nodejs.org/");
+      return PLATFORM_INSTALL_NO_BREW;
+    }
+    if (out_tool != NULL) *out_tool = tk_strdup("brew");
+    if (out_meta != NULL) *out_meta = tk_strdup("install node");
+    if (out_command != NULL) *out_command = pstrdupf("\"%s\" install node", brew);
+    TKMEM_FREE(brew);
+    return PLATFORM_INSTALL_OK;
+  }
+#else
+  return PLATFORM_INSTALL_UNSUPPORTED;
+#endif
+}
+
+char* platform_build_pi_install_command(void) {
+#if defined(_WIN32)
+  char* ps = platform_find_in_path("pwsh");
+  char* cmd = NULL;
+  if (ps == NULL) ps = platform_find_in_path("powershell");
+  if (ps == NULL) ps = tk_strdup("powershell");
+  cmd = pstrdupf("\"%s\" -NoProfile -ExecutionPolicy Bypass -Command "
+                 "\"irm https://pi.dev/install.ps1 | iex\"",
+                 ps);
+  TKMEM_FREE(ps);
+  return cmd;
+#else
+  return tk_strdup("curl -fsSL https://pi.dev/install.sh | sh");
+#endif
+}
