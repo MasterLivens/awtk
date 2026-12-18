@@ -307,6 +307,7 @@ X11_InitKeyboard(_THIS)
            when it is used via XIM which causes issues. Prevent this by forcing
            @im=none if XMODIFIERS contains @im=ibus. IBus can still be used via 
            the DBus implementation, which also has support for pre-editing. */
+#if defined(HAVE_IBUS_IBUS_H) || defined(HAVE_FCITX_FRONTEND_H)
         if (env_xmods && SDL_strstr(env_xmods, "@im=ibus") != NULL) {
             has_dbus_ime_support = SDL_TRUE;
         }
@@ -316,6 +317,10 @@ X11_InitKeyboard(_THIS)
         if (has_dbus_ime_support || !xkb_repeat) {
             new_xmods = "@im=none";
         }
+#else
+        /* 没编进 IBus/Fcitx 的 DBus 支持时必须保留 XMODIFIERS，走 XIM。 */
+        (void)has_dbus_ime_support;
+#endif
 
         setlocale(LC_ALL, "");
         X11_XSetLocaleModifiers(new_xmods);

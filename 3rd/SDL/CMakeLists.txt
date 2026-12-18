@@ -1028,6 +1028,9 @@ elseif(UNIX AND NOT APPLE AND NOT ANDROID)
 
     file(GLOB CORE_LINUX_SOURCES ${SDL2_SOURCE_DIR}/src/core/linux/*.c)
     set(SOURCE_FILES ${SOURCE_FILES} ${CORE_LINUX_SOURCES})
+    # SDL 的 configure 默认启用 SDL_USE_IME，CMake 移植漏了这一项：
+    # 不定义它，X11 的 IBus/Fcitx DBus 路径和输入法事件处理都不会生效。
+    set(SDL_USE_IME 1)
 
     if(HAVE_INPUT_EVENTS)
       set(SDL_INPUT_LINUXEV 1)
