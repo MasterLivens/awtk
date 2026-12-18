@@ -71,7 +71,8 @@ function(awtk_apply_platform_link_options _target _scope)
     )
   elseif(AWTK_OS_LINUX)
     # Do not use LINKER:-Wl,-rpath,... — CMake splits LINKER: args on commas, so ld sees bare "-Wl".
-    target_link_options(${_target} ${_scope} "-Wl,-rpath,\$ORIGIN/../lib")
+    # $ORIGIN：发行包里 libawtk.so 和 libSDL2-2.0.so 放在同一目录；RUNPATH 不会继承主 exe 的路径。
+    target_link_options(${_target} ${_scope} "-Wl,-rpath,\$ORIGIN" "-Wl,-rpath,\$ORIGIN/../lib")
   elseif(AWTK_WINDOWS_MINGW)
     target_link_options(${_target} ${_scope} "-Wl,-rpath,./bin" "-Wl,-rpath,./")
   endif()
