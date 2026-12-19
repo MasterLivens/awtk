@@ -761,6 +761,10 @@ EXPORTS
     tk_sha256_file
     tk_sha256_hash_from_str
     tk_sha256_hash_to_str
+    tk_crypto_random
+    tk_crypto_hmac_sha256
+    tk_crypto_aes_gcm_encrypt
+    tk_crypto_aes_gcm_decrypt
     slist_create
     slist_init
     slist_find
