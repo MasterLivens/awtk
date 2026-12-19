@@ -133,6 +133,14 @@ void tk_process_terminate(tk_process_t* process);
 void tk_process_destroy(tk_process_t* process);
 
 /**
+ * @method tk_process_detach
+ * 让子进程脱离父进程继续运行，只释放父进程这边的句柄/管道（不结束子进程）。
+ * Windows 会先解除 Job 的 KILL_ON_JOB_CLOSE，避免父进程退出时把子进程一起带走。
+ * @param {tk_process_t*} process 子进程对象。
+ */
+void tk_process_detach(tk_process_t* process);
+
+/**
  * @method tk_process_run
  * 运行一个子进程并等待结束（可选写入 stdin、收集 stdout）。
  * @param {const char*} cwd 工作目录（可为 NULL）。

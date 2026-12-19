@@ -4167,6 +4167,7 @@ EXPORTS
     tk_process_wait_exit
     tk_process_terminate
     tk_process_destroy
+    tk_process_detach
     tk_process_run
     log_file_open
     log_file_install

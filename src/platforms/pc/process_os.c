@@ -512,6 +512,39 @@ void tk_process_destroy(tk_process_t* process) {
   TKMEM_FREE(process);
 }
 
+void tk_process_detach(tk_process_t* process) {
+  if (process == NULL) return;
+  if (process->h_job != NULL) {
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim;
+    memset(&lim, 0, sizeof(lim));
+    lim.BasicLimitInformation.LimitFlags = 0;
+    SetInformationJobObject(process->h_job, JobObjectExtendedLimitInformation, &lim, sizeof(lim));
+    CloseHandle(process->h_job);
+    process->h_job = NULL;
+  }
+  if (process->h_proc != NULL) {
+    CloseHandle(process->h_proc);
+    process->h_proc = NULL;
+  }
+  if (process->h_thread != NULL) {
+    CloseHandle(process->h_thread);
+    process->h_thread = NULL;
+  }
+  if (process->h_out != NULL) {
+    CloseHandle(process->h_out);
+    process->h_out = NULL;
+  }
+  if (process->h_in != NULL) {
+    CloseHandle(process->h_in);
+    process->h_in = NULL;
+  }
+  if (process->lock != NULL) {
+    tk_mutex_destroy(process->lock);
+    process->lock = NULL;
+  }
+  TKMEM_FREE(process);
+}
+
 #else /*_WIN32*/
 
 static ret_t process_start_posix(tk_process_t* process, const char* cwd, char* const* argv,
@@ -731,6 +764,19 @@ void tk_process_destroy(tk_process_t* process) {
     tk_process_terminate(process);
     process_poll_exit(process);
   }
+  if (process->fd_in >= 0) close(process->fd_in);
+  if (process->fd_out >= 0) close(process->fd_out);
+  process->fd_in = -1;
+  process->fd_out = -1;
+  if (process->lock != NULL) {
+    tk_mutex_destroy(process->lock);
+    process->lock = NULL;
+  }
+  TKMEM_FREE(process);
+}
+
+void tk_process_detach(tk_process_t* process) {
+  if (process == NULL) return;
   if (process->fd_in >= 0) close(process->fd_in);
   if (process->fd_out >= 0) close(process->fd_out);
   process->fd_in = -1;
