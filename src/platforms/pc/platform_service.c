@@ -269,36 +269,35 @@ static char* platform_find_in_path_ex(const char* name) {
     }
     TKMEM_FREE(nm);
   }
-  /* npm 全局目录 / nodejs 默认安装目录兜底（新装完 PATH 还没刷新时） */
+  /* npm 全局目录 / nodejs 默认安装目录兜底（新装完 PATH 还没刷新时）。
+   * 注意 %LOCALAPPDATA% 也包含 "APPDATA" 子串，不能按子串判断，必须逐个拼路径。 */
   {
-    static const char* const dirs[] = {"%APPDATA%\\npm", "%ProgramFiles%\\nodejs",
-                                       "%LOCALAPPDATA%\\Programs\\nodejs", NULL};
-    for (i = 0; dirs[i] != NULL; i++) {
-      char* dir = platform_get_env("APPDATA");
-      char* tmp = NULL;
-      if (strstr(dirs[i], "APPDATA") != NULL) {
-        tmp = pstrdupf("%s\\npm", dir == NULL ? "" : dir);
-      } else if (strstr(dirs[i], "ProgramFiles") != NULL) {
-        char* pf = platform_get_env("ProgramFiles");
-        tmp = pstrdupf("%s\\nodejs", pf == NULL ? "C:\\Program Files" : pf);
-        TKMEM_FREE(pf);
-      } else {
-        tmp = pstrdupf("%s\\Programs\\nodejs", dir == NULL ? "" : dir);
-      }
-      TKMEM_FREE(dir);
-      if (tmp != NULL) {
-        int32_t k;
-        for (k = 0; exts[k] != NULL; k++) {
-          char* cand = pstrdupf("%s\\%s%s", tmp, name, exts[k]);
-          if (cand != NULL && path_is_regular_file(cand)) {
-            TKMEM_FREE(tmp);
-            return cand;
-          }
-          TKMEM_FREE(cand);
+    char* appdata = platform_get_env("APPDATA");
+    char* pf = platform_get_env("ProgramFiles");
+    char* local = platform_get_env("LOCALAPPDATA");
+    char* dirs[4] = {NULL, NULL, NULL, NULL};
+    int32_t d = 0;
+    char* found = NULL;
+    if (appdata != NULL && appdata[0] != '\0') dirs[d++] = pstrdupf("%s\\npm", appdata);
+    dirs[d++] = pstrdupf("%s\\nodejs", (pf != NULL && pf[0] != '\0') ? pf : "C:\\Program Files");
+    if (local != NULL && local[0] != '\0') dirs[d++] = pstrdupf("%s\\Programs\\nodejs", local);
+    TKMEM_FREE(appdata);
+    TKMEM_FREE(pf);
+    TKMEM_FREE(local);
+    for (i = 0; i < d && found == NULL; i++) {
+      int32_t k;
+      if (dirs[i] == NULL) continue;
+      for (k = 0; exts[k] != NULL; k++) {
+        char* cand = pstrdupf("%s\\%s%s", dirs[i], name, exts[k]);
+        if (cand != NULL && path_is_regular_file(cand)) {
+          found = cand;
+          break;
         }
-        TKMEM_FREE(tmp);
+        TKMEM_FREE(cand);
       }
     }
+    for (i = 0; i < d; i++) TKMEM_FREE(dirs[i]);
+    if (found != NULL) return found;
   }
   return NULL;
 }
@@ -2340,9 +2339,10 @@ bool_t platform_open_terminal(const char* cwd, char* const* argv, char* const* e
     str_t body;
     str_init(&body, 256);
     if (ps != NULL) {
+      /* 在 PowerShell 里执行 argv[0]，argv[1..] 作为参数；ps 只是承载窗口的 shell。 */
       str_append(&body, "& '");
       {
-        const char* p = ps;
+        const char* p = argv[0];
         while (*p != '\0') {
           if (*p == '\'') str_append(&body, "''");
           else str_append_char(&body, *p);
