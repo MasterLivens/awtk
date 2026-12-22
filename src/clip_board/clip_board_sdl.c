@@ -228,6 +228,18 @@ static bitmap_t* bitmap_from_dib(const uint8_t* mem, size_t n) {
       gm = *(const uint32_t*)(mem + 44);
       bm = *(const uint32_t*)(mem + 48);
       am = *(const uint32_t*)(mem + 52);
+      /* 有些 Windows 剪贴板来源（实测 .NET Clipboard.SetImage 的 CF_DIBV5）在
+         V4/V5 头后面又重复跟了 12 字节 RGB 掩码，然后才是像素；总长度比
+         hdr + stride*h 多 12。以前这里 pixel_extra 一直为 0，像素指针少跳
+         12 字节 → 每行整体右移 3 像素、行首还会卷到上一行内容，保存出来的
+         粘贴截图颜色/位置都错。按内容核对确实是那三个掩码才跳，避免误伤
+         带尾部对齐填充的正常 DIB。 */
+      if ((size_t)hdr + 12 + stride * (size_t)hh <= n &&
+          *(const uint32_t*)(mem + hdr) == rm &&
+          *(const uint32_t*)(mem + hdr + 4) == gm &&
+          *(const uint32_t*)(mem + hdr + 8) == bm) {
+        pixel_extra = 12;
+      }
     } else {
       if ((size_t)hdr + 12 > n) return NULL;
       rm = *(const uint32_t*)(mem + hdr + 0);
