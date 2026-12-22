@@ -346,14 +346,19 @@ static int vgcanvas_nanovg_plus_bitmap_flag_to_NVGimageFlags(bitmap_flag_t flags
   return 0;
 }
 
+static inline bool_t bitmap_is_bgra8888(const bitmap_t* img) {
+  return img != NULL && (bitmap_format_t)img->format == BITMAP_FMT_BGRA8888;
+}
+
 static inline uint8_t* vgcanvas_nanovg_plus_ensure_buffer(uint8_t* img_data, uint32_t img_w,
                                                           uint32_t img_h, uint32_t bpp,
-                                                          uint32_t img_line_length) {
+                                                          uint32_t img_line_length,
+                                                          bool_t swap_rb) {
   int32_t j = 0;
   uint32_t size = 0;
   uint8_t* data = NULL;
 
-  if (bpp * img_w == img_line_length) {
+  if (!swap_rb && bpp * img_w == img_line_length) {
     data = (uint8_t*)(img_data);
   } else {
     size = bpp * img_w * img_h;
@@ -363,6 +368,20 @@ static inline uint8_t* vgcanvas_nanovg_plus_ensure_buffer(uint8_t* img_data, uin
     memset(data, 0x00, size);
     for (j = 0; j < img_h; j++) {
       memcpy(data + j * img_w * bpp, img_data + j * img_line_length, img_w * bpp);
+    }
+    /* 图片解码（image_loader_stb + WITH_BITMAP_BGRA）给带 alpha 的 PNG 返回
+       BITMAP_FMT_BGRA8888，而 nvgp_create_image_rgba/nvgp_update_image_rgba 只认
+       RGBA 字节序；不换回来 GPU 上红蓝通道互换——就是“贴图颜色不对”（蓝色文件夹
+       变橙黄）的根因。按像素换 R/B 后仍按 RGBA 上传。 */
+    if (swap_rb && bpp == 4) {
+      uint32_t total = img_w * img_h;
+      uint32_t k = 0;
+      for (k = 0; k < total; k++) {
+        uint8_t* p = data + (size_t)k * 4;
+        uint8_t t = p[0];
+        p[0] = p[2];
+        p[2] = t;
+      }
     }
   }
   return data;
@@ -399,7 +418,8 @@ static int vgcanvas_nanovg_plus_ensure_image(vgcanvas_nanovg_plus_t* canvas, bit
       if (bitmap_is_dirty(img)) {
         bitmap_set_dirty(img, FALSE);
         image_manager_update_specific(img->image_manager, img);
-        data = vgcanvas_nanovg_plus_ensure_buffer(img_data, img_w, img_h, bpp, img_line_length);
+        data = vgcanvas_nanovg_plus_ensure_buffer(img_data, img_w, img_h, bpp, img_line_length,
+                                                  bitmap_is_bgra8888(img));
         if (data != NULL) {
           nvgp_update_image_rgba(canvas->vg, i, data);
           if (data != img_data) {
@@ -417,7 +437,8 @@ static int vgcanvas_nanovg_plus_ensure_image(vgcanvas_nanovg_plus_t* canvas, bit
 
   flag = (int)vgcanvas_nanovg_plus_bitmap_flag_to_NVGimageFlags((bitmap_flag_t)(img->flags));
 
-  data = vgcanvas_nanovg_plus_ensure_buffer(img_data, img_w, img_h, bpp, img_line_length);
+  data = vgcanvas_nanovg_plus_ensure_buffer(img_data, img_w, img_h, bpp, img_line_length,
+                                            bitmap_is_bgra8888(img));
   if (data != NULL) {
     i = nvgp_create_image_rgba(canvas->vg, img_w, img_h, flag, data);
     if (data != img_data) {
