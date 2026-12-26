@@ -824,29 +824,33 @@ static bool_t bitmap_rgba8888_save_png(bitmap_t* bitmap, const char* filename) {
     fs_file_t* png_file = fs_open_file(fs, filename, "wb");
     if (png_file != NULL) {
       fs_file_write(png_file, png_data, len);
+      STBIW_FREE(png_data);
+      return_value_if_fail(fs_file_close(png_file) == RET_OK, FALSE);
+      return TRUE;
     } else {
-      ENSURE(!" do not open file, do not save png file !");
+      STBIW_FREE(png_data);
+      return FALSE;
     }
-    STBIW_FREE(png_data);
-
-    return_value_if_fail(fs_file_close(png_file) == RET_OK, FALSE);
   }
 
   return TRUE;
 }
 
 bool_t bitmap_save_png(bitmap_t* bitmap, const char* filename) {
+  bool_t ret = FALSE;
   return_value_if_fail(bitmap != NULL && filename != NULL, FALSE);
 
   if (bitmap->format != BITMAP_FMT_RGBA8888 || bitmap->line_length != bitmap->w * 4) {
     bitmap_t* t = bitmap_rgba8888_from_bitmap(bitmap);
-    bitmap_rgba8888_save_png(t, filename);
-    BITMAP_DESTROY(t);
+    if (t != NULL) {
+      ret = bitmap_rgba8888_save_png(t, filename);
+      BITMAP_DESTROY(t);
+    }
   } else {
-    bitmap_rgba8888_save_png(bitmap, filename);
+    ret = bitmap_rgba8888_save_png(bitmap, filename);
   }
 
-  return TRUE;
+  return ret;
 }
 
 #else
