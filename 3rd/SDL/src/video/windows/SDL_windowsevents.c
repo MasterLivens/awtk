@@ -458,7 +458,10 @@ WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 
                 GetCursorPos(&cursorPos);
                 ScreenToClient(hwnd, &cursorPos);
-                SDL_SendMouseMotion(data->window, 0, 0, cursorPos.x, cursorPos.y);
+                {
+                    float fRatio = data->window->dpi_ratio > 0 ? data->window->dpi_ratio : 1.0f;
+                    SDL_SendMouseMotion(data->window, 0, 0, (int)(cursorPos.x / fRatio), (int)(cursorPos.y / fRatio));
+                }
 
                 WIN_CheckAsyncMouseRelease(data);
 
@@ -616,9 +619,10 @@ WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         if (SDL_GetMouseFocus() == data->window && !SDL_GetMouse()->relative_mode && !(data->window->flags & SDL_WINDOW_MOUSE_CAPTURE)) {
             if (!IsIconic(hwnd)) {
                 POINT cursorPos;
+                float fRatio = data->window->dpi_ratio > 0 ? data->window->dpi_ratio : 1.0f;
                 GetCursorPos(&cursorPos);
                 ScreenToClient(hwnd, &cursorPos);
-                SDL_SendMouseMotion(data->window, 0, 0, cursorPos.x, cursorPos.y);
+                SDL_SendMouseMotion(data->window, 0, 0, (int)(cursorPos.x / fRatio), (int)(cursorPos.y / fRatio));
             }
             SDL_SetMouseFocus(NULL);
         }

@@ -105,12 +105,14 @@ static ret_t native_window_sdl_resize(native_window_t* win, wh_t w, wh_t h) {
 
 #if !defined(ANDROID) && !defined(IOS)
   if (w != info.w || h != info.h) {
+    wh_t win_w = w;
+    wh_t win_h = h;
 #ifdef WIN32
-    w = w * win->ratio;
-    h = h * win->ratio;
+    win_w = (wh_t)(w * win->ratio);
+    win_h = (wh_t)(h * win->ratio);
 #endif /*WIN32*/
 
-    SDL_SetWindowSize(sdl->window, w, h);
+    SDL_SetWindowSize(sdl->window, win_w, win_h);
   }
 #endif /*ANDROID*/
   if (lcd != NULL && (lcd->w != w || lcd->h != h)) {

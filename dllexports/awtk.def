@@ -2263,9 +2263,25 @@ EXPORTS
     tk_sha256_hash_from_str
     tk_sha256_hash_to_str
     tk_crypto_random
+    tk_crypto_sha1
     tk_crypto_hmac_sha256
     tk_crypto_aes_gcm_encrypt
     tk_crypto_aes_gcm_decrypt
+    tk_websocket_global_init
+    tk_websocket_global_deinit
+    tk_websocket_connect
+    tk_websocket_connect_async
+    tk_websocket_poll
+    tk_websocket_send_text
+    tk_websocket_send_binary
+    tk_websocket_recv
+    tk_websocket_is_open
+    tk_websocket_is_closed
+    tk_websocket_shutdown
+    tk_websocket_close
+    tk_websocket_accept_key
+    tk_websocket_encode_frame
+    tk_websocket_decode_frame
     slist_create
     slist_init
     slist_find

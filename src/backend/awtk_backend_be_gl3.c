@@ -66,9 +66,12 @@ static ret_t be_gl3_pre_window(void) {
 
 static uint32_t be_gl3_window_flags(void) {
   uint32_t flags = SDL_WINDOW_OPENGL;
-#ifndef AWTK_SDL3
+#if defined(MACOS) && !defined(AWTK_SDL3)
+  /* 仅 macOS Retina 需要 SDL_WINDOW_ALLOW_HIGHDPI；
+   * Windows/Linux 下 piGui 已通过 platform_get_window_dpi_scale() + SC()/font_scale 自行缩放，
+   * 若在 Windows 再开 ALLOW_HIGHDPI 会被 SDL 按 dpi_ratio 双重缩放，且与软件后端行为不一致。 */
   flags |= SDL_WINDOW_ALLOW_HIGHDPI;
-#endif /*AWTK_SDL3*/
+#endif /*MACOS && !AWTK_SDL3*/
 
   return flags;
 }
